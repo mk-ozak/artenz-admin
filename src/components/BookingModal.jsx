@@ -304,7 +304,10 @@ export default function BookingModal() {
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
     >
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+      {/* max-h + overflow-y-auto: na mobile je okno (najmä pri minulej akcii
+          s vyúčtovaním) vyššie ako obrazovka — bez rolovania sa nedalo dostať
+          k Uložiť. dvh počíta s lištou prehliadača. */}
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-md mx-4 max-h-[92dvh] overflow-y-auto">
 
         {/* Header */}
         <div className="px-5 py-4 flex items-center justify-between" style={{ background: '#354d5d' }}>
