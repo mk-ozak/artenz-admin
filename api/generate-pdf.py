@@ -8,6 +8,7 @@ from os.path import dirname, abspath, join
 from datetime import date, timedelta
 import io
 import os
+import re
 
 DIR = dirname(abspath(__file__))
 ASSETS = join(DIR, "assets")        # fonty + logo (pribalené cez vercel.json includeFiles)
@@ -78,6 +79,46 @@ def pol(sentence, cast, font="MyriadSB", size=20, max_width=380):
     """Delí podľa skutočnej šírky textu, nie počtu znakov."""
     lines = wrap_lines(sentence or "", font, size, max_width, 2)
     return (lines[0] if lines else "") if cast == 1 else (lines[1] if len(lines) > 1 else "")
+
+
+# Slová, ktoré nesmú ostať na konci 1. riadku (patria k nasledujúcemu slovu).
+NO_LINE_END = {"a", "aj", "i", "k", "ku", "o", "s", "so", "u", "v", "vo", "z", "zo", "na", "do", "po", "od",
+               "za", "pri", "pre", "pod", "nad", "bez", "cez", "pred", "alebo", "či"}
+ADJ_END = re.compile(r"(á|é|í|ý|ie|ia|ho|ej|ých|ým|ými|ích|ím)$")   # prídavné meno („dusená | ryža“)
+
+
+def split_half(text, font="MyriadSB", size=20, max_width=380):
+    """Názov jedla hlavného menu VŽDY na dva riadky, zhruba na polovicu, bez delenia slov.
+    Vyskúša každé miesto zlomu a vyberie najlepšie: vyrovnané riadky (radšej dlhší 1.),
+    zlom za čiarkou má prednosť, nezlomí za predložkou/spojkou/„½“, za prídavným menom
+    ani v zátvorke. Ak sa názov nevmestí ani tak, vyberie zlom s najmenším presahom."""
+    text = text or ""
+    if "\n" in text:                                  # tvrdé zalomenie ostáva
+        return wrap_lines(text, font, size, max_width, 2)
+    words = text.split()
+    if len(words) < 2:
+        return [text, ""]
+    best, depth = None, 0
+    for k in range(1, len(words)):
+        last = words[k - 1]
+        depth += last.count("(") - last.count(")")
+        a, b = " ".join(words[:k]), " ".join(words[k:])
+        w1, w2 = stringWidth(a, font, size), stringWidth(b, font, size)
+        cost = max(w1, w2) + 0.4 * max(0.0, w2 - w1)
+        bare = last.lower().strip("\"'„“”")
+        if last.endswith((",", ";", ":")):
+            cost -= 60
+        elif ADJ_END.search(bare):
+            cost += 40
+        if bare in NO_LINE_END or not re.search(r"[^\W\d_]{2}", bare):   # „s“, „a“, „½“, „1/2“, „3“
+            cost += 1000
+        if depth > 0:
+            cost += 200
+        if max(w1, w2) > max_width:
+            cost += 10 * (max(w1, w2) - max_width)
+        if best is None or cost < best[0]:
+            best = (cost, a, b)
+    return [best[1], best[2]]
 
 
 # ============================================================
@@ -228,11 +269,12 @@ def obsah_menu(jedlo, p):
     c.setFont("MyriadSB", 20)
     c.drawString(216, y(244), jedlo[p][2], charSpace=-0.5)
     c.drawString(216, y(269), jedlo[p][6], charSpace=-0.5)
-    # menu
-    c.drawString(110, y(331), pol(jedlo[p][10], 1), charSpace=-0.25)
-    c.drawString(110, y(354), pol(jedlo[p][10], 2), charSpace=-0.25)
-    c.drawString(110, y(380), pol(jedlo[p][14], 1), charSpace=-0.25)
-    c.drawString(110, y(403), pol(jedlo[p][14], 2), charSpace=-0.25)
+    # menu – názov vždy na dva riadky, zhruba na polovicu
+    m1, m2 = split_half(jedlo[p][10]), split_half(jedlo[p][14])
+    c.drawString(110, y(331), m1[0], charSpace=-0.25)
+    c.drawString(110, y(354), m1[1], charSpace=-0.25)
+    c.drawString(110, y(380), m2[0], charSpace=-0.25)
+    c.drawString(110, y(403), m2[1], charSpace=-0.25)
     # gramaz hodnota
     c.setFont("MyriadBolCon", 11)
     c.drawString(152, y(244), "0,33 l", charSpace=-0.5)
