@@ -140,7 +140,7 @@ Všetko nižšie je zhrnutie doterajších sedení — pri presune sa pamäť Cl
 
 **Rozrobené / čaká na usera**
 - **INFO PRE SÁLU** (dolná polovica hárku LUNA A5 pre čašníčky) — len návrh, prototyp https://claude.ai/artifact/31NrK9cH1vAnmRf9tyqh4K. Čaká na odpovede: kilá pri raute? kam sála pri 2-stranovej kuchyni? ½ pri mäse? **Neprogramovať bez pokynu.**
-- Otvorená otázka: zrušiť natvrdo výnimku ryže (½) v Jedle deti, keď user prepne Jedlo deti na kusy? (inak 10 detí → 5 ks ryže).
+- Výnimka ryže (½) v Jedle deti **ostáva** — user 22. 11. 2026: „to je ok“, neriešiť.
 - Diktovanie menu: ostré volanie Gemini podľa poznámok neoverené; pri „Nepodarilo sa rozpoznať“ pozri Vercel logy `[parse-menu] Gemini error` (podozrivé `thinkingLevel: 'low'`, `menu-ocr` má overené `thinkingBudget: 0`).
 - Spojenie „Mäso nekombinovateľné“ do „Mäso“ — user zvažuje, spraví sám v Nastaveniach.
 - Body v `todo.txt` o receptúrach (Slaninový chips, Taliansky šalát, Očko, Knedľa vepřo zelo, Jedlo deti na kusy) si user rieši sám — **nepripomínať**.
@@ -152,12 +152,10 @@ Všetko nižšie je zhrnutie doterajších sedení — pri presune sa pamäť Cl
 - Nenasadené: úspora termo dát cez ESC J, „prijať vlastnú VO položku do katalógu“ jedným klikom (ponúknuté). Financie: časový rozsah (teraz všetko budúce) na doladenie.
 
 ## Ďalšie kroky (môj návrh poradia)
-1. Rozbehnúť projekt na Macu (sekcia nižšie) a overiť `npx vite build` + náhľad.
-2. Overiť, že NAS zálohy po 17. 11. znova pribúdajú (najnovší súbor v `backups/supabase/vvv`; ak nie, beží NAS? → DSM Plánovač úloh).
-3. INFO PRE SÁLU — po odpovediach usera.
-4. Výnimka ryže v Jedle deti — spolu s prepnutím Jedla deti na kusy.
-5. Nápad z `todo.txt`: zákazník si pred stretnutím naklikne menu z nášho zoznamu (samostatná funkcia) — najprv návrh.
-6. Drobnosti, ak ich user bude chcieť: VO názvy v prehľadoch, prijatie VO položky do katalógu, rozsah Financií.
+- Hotové 22. 11. 2026: projekt beží na Macu (build + náhľad overené), NAS zálohy po 17. 11. znova pribúdajú.
+1. INFO PRE SÁLU — po odpovediach usera.
+2. Nápad z `todo.txt`: zákazník si pred stretnutím naklikne menu z nášho zoznamu (samostatná funkcia) — najprv návrh.
+3. Drobnosti, ak ich user bude chcieť: VO názvy v prehľadoch, prijatie VO položky do katalógu, rozsah Financií.
 
 ## Presun na Mac — čo nie je v gite
 **Preniesť ručne (hodnoty má user, sem nepatria):**
