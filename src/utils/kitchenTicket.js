@@ -8,7 +8,9 @@ import {
   SOUP_CATEGORY, SPECIAL_SOUP_CATEGORY, calcCount, calcLine, fmtQty, sectionHeadCount,
 } from '../lib/menuCalc'
 import { selLabel } from '../lib/menuVariants'
-import { COLD_BLOCK, RAUT_BLOCKS, RAUT_COMPLETE_BLOCK } from '../lib/menuSummary'
+import {
+  COLD_BLOCK, DRINKS_BLOCK, KIDS_TOAST_CATEGORY, RAUT_BLOCKS, RAUT_COMPLETE_BLOCK, TOAST_CATEGORY,
+} from '../lib/menuSummary'
 import { DAYS_LONG, DAYS_SHORT } from './format'
 import { VO_KITCHEN_NAME } from '../lib/vo'
 
@@ -25,11 +27,16 @@ export const hallShortOf = row => (row?.is_vo ? VO_KITCHEN_NAME : (HALL_SHORT[ro
 
 // ── Rozpoznanie v katalógu ───────────────────────────────────────────────
 // Kategórie podľa ID (menu_categories.id) — na názve kategórie ani položky
-// nezáleží. Prípitky sa netlačia v sekciách, ale pod názvom akcie bez množstva.
+// nezáleží. Nápoje (blok DRINKS_BLOCK a prípitky aj v starých zamrazených
+// menu v bloku 1 a 2) sa netlačia v sekciách, ale pod názvom akcie bez
+// množstva: „Prípitok: Prosecco", „Pivo: …" — prípitky s vlastným označením,
+// ostatné nápoje s názvom kategórie.
 export const TOAST_CATEGORIES = [
-  { id: 'e9d6904c-5fa5-464a-ab00-5fea29f52b49', label: 'Prípitok' },      // Prípitok
-  { id: 'ca3b1eec-d8eb-4323-a227-d8171750d9aa', label: 'Prípitok deti' }, // Detský prípitok
+  { id: TOAST_CATEGORY,      label: 'Prípitok' },      // Prípitok
+  { id: KIDS_TOAST_CATEGORY, label: 'Prípitok deti' }, // Detský prípitok
 ]
+const isDrink = cat => cat.block === DRINKS_BLOCK || TOAST_CATEGORIES.some(t => t.id === cat.id)
+const drinkLabel = cat => TOAST_CATEGORIES.find(t => t.id === cat.id)?.label ?? cat.name
 
 // Polievka (SOUP_CATEGORY) — na lístku ide zo sekcií (dospelí + automaticky
 // deti) do bloku 0 navrchu ako súčet, pripočíta sa k nej aj Polievka špeciál
@@ -80,7 +87,6 @@ function sectionTitle(sec, summary) {
 // summary:   konfigurácia z BookingMenu (titles, calc, ticket = údaje akcie a počty osôb)
 export function buildKitchenTicket({ sections, selsByCat, summary }) {
   const t = summary.ticket
-  const toastIds = new Set(TOAST_CATEGORIES.map(c => c.id))
 
   // Text pod položkami sekcie: požiadavky ku strave pri špeciáloch, poznámky
   // blokov Hlavné jedlo (sekcia 1) a Raut (sekcia 4)
@@ -97,18 +103,28 @@ export function buildKitchenTicket({ sections, selsByCat, summary }) {
   const out = []
   const soups = new Map()  // polievka → riadky kalkulácie zo sekcií (dospelí, deti)
   const specialSoups = []  // Polievka špeciál — objem ide aj do bloku 0
-  const toastLines = []    // prípitky s množstvom (pre sumár jedál)
+  // Nápoje pod názvom akcie v poradí menu: kategória → { label, names, lines }
+  // (lines = s množstvom pre sumár jedál a kalkuláciu surovín)
+  const drinks = new Map()
   for (const sec of secs) {
     // Počet v pruhu sekcie; násobí sa tým istým počtom ako na obrazovke
     const count = t.sectionCount?.[sec.block] ?? null
     const blockCount = summary.calc?.countByBlock?.[sec.block] ?? null
     const items = count === 0 ? [] : sec.items.flatMap(({ sel, cat }) => {
       const line = calcLine(sel, cat, selsByCat[cat.id] ?? [], calcCount(summary, sec.block, cat))
-      if (toastIds.has(cat.id)) {
-        toastLines.push({
-          category: cat.id, key: itemKey(sel), name: selLabel(sel), amount: line.amount, unit: line.unit,
-          ...dishOf(sel, line.served),
-        })
+      if (isDrink(cat)) {
+        if (!drinks.has(cat.id)) drinks.set(cat.id, { label: drinkLabel(cat), names: [], lines: [] })
+        const d = drinks.get(cat.id)
+        d.names.push(selLabel(sel))
+        // prípitok pre 0 osôb sa nepočíta; nápoj bez množstva (pivo) má noQty —
+        // v kalkulácii surovín je len pripomienka bez čísla
+        if (line.amount !== 0) {
+          d.lines.push({
+            key: itemKey(sel), name: selLabel(sel), amount: line.amount, unit: line.unit,
+            noQty: cat.default_amount == null && cat.qty_step == null,
+            ...dishOf(sel, line.served),
+          })
+        }
         return []
       }
       if (cat.id === SOUP_CATEGORY) {
@@ -194,13 +210,10 @@ export function buildKitchenTicket({ sections, selsByCat, summary }) {
     counts: t.counts,
     // Raut nemusí byť vždy — rámček RAUT len keď je v jeho blokoch niečo vybraté
     hasRaut: sections.some(s => RAUT_BLOCKS.includes(s.block) && s.items.length),
-    toasts: TOAST_CATEGORIES
-      .map(c => ({
-        label: c.label,
-        names: (selsByCat[c.id] ?? []).map(selLabel),
-        lines: toastLines.filter(l => l.category === c.id),  // s množstvom (sumár jedál)
-      }))
-      .filter(c => c.names.length),
+    // Nápoje (prípitky, pivo…) pod názvom akcie — len z viditeľných blokov
+    // (catering a VO nápoje nemajú, staré menu s vypnutým hlavným jedlom
+    // prípitok v skrytom bloku)
+    toasts: [...drinks.values()],
     sections: out,
     cold:     out.find(s => s.block === COLD_BLOCK && s.items.length) ?? null,
     printedAt: new Date(),
@@ -860,8 +873,8 @@ export function buildDaySummary(dates, events) {
   }
   counts.rautKg = rautKg
 
-  // Prípitky: súčet ks podľa položky
-  const toasts = new Map()  // označenie prípitku → Map(kľúč → { name, amount, unit })
+  // Nápoje (prípitky, pivo…): súčet ks podľa položky, nápoj bez množstva len názov
+  const toasts = new Map()  // označenie nápoja → Map(kľúč → { name, amount, unit })
   for (const e of withMenu) {
     for (const t of e.model.toasts) {
       if (!toasts.has(t.label)) toasts.set(t.label, new Map())
@@ -973,7 +986,7 @@ function drawNotesLine(s, notes, b, printedAt) {
   })
 }
 
-// Prípitky na A5 v jednom riadku: „Prípitok: Prosecco  |  Prípitok deti: …";
+// Nápoje na A5 v jednom riadku: „Prípitok: Prosecco  |  Prípitok deti: …  |  Pivo: …";
 // keď sa nezmestia, každý na samostatnom riadku ako na termo lístku
 function drawToastsLine(s, toasts, b, size) {
   const gap = 24

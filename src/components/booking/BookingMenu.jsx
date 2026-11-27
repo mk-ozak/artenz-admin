@@ -6,7 +6,9 @@ import MenuEditor from '../menu/MenuEditor'
 import TimeSelect from '../TimeSelect'
 import VoiceMenuDialog from './VoiceMenuDialog'
 import VoiceMenuSummary from './VoiceMenuSummary'
-import { detailsFromRow, hiddenBlocksOf, kgText, menuSummaryConfig, rautKgValue, rautTotalOf, timeOf } from '../../lib/menuSummary'
+import {
+  DRINKS_BLOCK, detailsFromRow, hiddenBlocksOf, kgText, menuSummaryConfig, rautKgValue, rautTotalOf, timeOf,
+} from '../../lib/menuSummary'
 import { buildVoiceCatalog, planVoiceMenu } from '../../lib/voiceMenu'
 import { postVoice, useVoiceRecorder } from '../../hooks/useVoiceRecorder'
 import { VO_HIDDEN_GUEST_FIELDS, VO_LOCKED_QTY_BLOCKS } from '../../lib/vo'
@@ -50,7 +52,11 @@ const computedInputCls = `w-full border border-field-locked-border rounded-lg px
 // onGuestsChange: zavolá sa po každom uložení údajov menu (počty, prepínače
 //   blokov, vytvorenie menu) — databáza vtedy prepočíta Očakávaných hostí
 //   (viď menuGuestsMode v lib/menuSummary)
-export default function BookingMenu({ bookingId, editable, printSubtitle = '', ticketInfo, customerPrintTarget, vo = false, onGuestsChange }) {
+// drinks: false = akcia nemá blok Nápoje (catering, VO — drinksOnOf v lib/menuSummary);
+//   výbery v ňom ostávajú uložené, ale nezobrazujú sa, netlačia ani nediktujú
+export default function BookingMenu({
+  bookingId, editable, printSubtitle = '', ticketInfo, customerPrintTarget, vo = false, drinks = true, onGuestsChange,
+}) {
   // Po hromadnej zmene (šablóna / reset) editor remountneme — načíta sa nanovo
   const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState('')
@@ -111,7 +117,9 @@ export default function BookingMenu({ bookingId, editable, printSubtitle = '', t
     const loadErr = c.error || i.error || v.error || s.error || b.error
     if (loadErr) throw new Error(loadErr.message)
 
-    const { catalog, byRef } = buildVoiceCatalog(c.data ?? [], i.data ?? [], v.data ?? [])
+    // Bez bloku Nápoje (catering, VO) sa nápoje nediktujú — v katalógu nie sú
+    const cats = (c.data ?? []).filter(cat => drinks || cat.block !== DRINKS_BLOCK)
+    const { catalog, byRef } = buildVoiceCatalog(cats, i.data ?? [], v.data ?? [])
     const parsed = await postVoice('/api/parse-menu', { ...audio, catalog })
 
     // Vytvorenie menu začína od prázdneho (ako prázdne menu / šablóna)
@@ -484,7 +492,7 @@ export default function BookingMenu({ bookingId, editable, printSubtitle = '', t
   // Konfigurácia zhrnutia/kalkulácie — spoločná s dashboardom (lib/menuSummary).
   // Na lístku do kuchyne je v hlavičke čas hlavného jedla (bez hlavného jedla
   // čas rautu), čas rautu je aj v nadpise sekcie Raut. Poznámky blokov idú
-  // na lístok len pri zapnutom bloku.
+  // na lístok len pri zapnutom bloku. Počet prípitkov podľa prepínačov.
   const menuSummary = details
     ? menuSummaryConfig(details, {
         printSubtitle,
@@ -492,6 +500,8 @@ export default function BookingMenu({ bookingId, editable, printSubtitle = '', t
         rautTime: rautOn ? rautTime : '',
         mainNotes: mainOn ? details.mainNotes : '',
         rautNotes: rautOn ? details.rautNotes : '',
+        mainOn,
+        rautOn,
       })
     : undefined
 
@@ -665,7 +675,7 @@ export default function BookingMenu({ bookingId, editable, printSubtitle = '', t
           editable={editable && !busy}
           extraBeforeBlock={menuBlockSlots}
           aboveBlock={toggleBlocks}
-          hiddenBlocks={hiddenBlocksOf({ mainOn, rautOn })}
+          hiddenBlocks={hiddenBlocksOf({ mainOn, rautOn, drinksOn: drinks })}
           summary={menuSummary}
           customerPrintTarget={customerPrintTarget}
           printMode={vo ? 'summary-a4' : 'all'}

@@ -56,8 +56,9 @@ Jedlá:
   dospelých, v jedle pre deti aj v prílohách pre raut). Vyber položku z bloku,
   o ktorom človek práve hovorí: „pre deti…" → blok pre deti; „vege, bezlepkové,
   špeciál…" → blok špeciálov; „na raut…" → raut a prílohy pre raut; „studená
-  kuchyňa, chlebíčky…" → studená kuchyňa. Kým nepovie inak, ide o hlavné jedlo
-  dospelých. Jedlo s množstvom v kilách patrí takmer isto na raut.
+  kuchyňa, chlebíčky…" → studená kuchyňa; „prípitok, pivo…" → nápoje (aj detský
+  prípitok). Kým nepovie inak, ide o hlavné jedlo dospelých. Jedlo s množstvom
+  v kilách patrí takmer isto na raut.
 - Položka s variantmi má možnosti v hranatých zátvorkách (napr. náplň, obal).
   Ak zaznel variant, daj do variant jeho kód (napr. "v3"), inak null. Kód
   variantu ber len z možností tej istej položky.

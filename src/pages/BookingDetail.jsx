@@ -14,7 +14,7 @@ import BookingMenu from '../components/booking/BookingMenu'
 import SettlementPanel from '../components/SettlementPanel'
 import BookingHistory from '../components/booking/BookingHistory'
 import { hallShortOf } from '../utils/kitchenTicket'
-import { menuGuestsMode } from '../lib/menuSummary'
+import { drinksOnOf, menuGuestsMode } from '../lib/menuSummary'
 import { VO_COLOR, voCustomName, voLabel, voLabelWithName, voTitle } from '../lib/vo'
 import VoStatusToggle from '../components/vo/VoStatusToggle'
 
@@ -405,6 +405,7 @@ export default function BookingDetail() {
                 notes: form.decoration,
               }}
               customerPrintTarget={customerPrintSlot}
+              drinks={drinksOnOf(booking)}
               onGuestsChange={refreshGuests}
             />
 

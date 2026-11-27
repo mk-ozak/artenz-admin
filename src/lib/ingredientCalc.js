@@ -4,14 +4,15 @@
 // stave, ryža a cestoviny v hotovom)
 // / dávka receptúry × riadky receptúry. Položka „sama surovinou" má jeden
 // riadok so svojou samo-surovinou (ingredients.menu_item_id) — počíta sa ako
-// bežná surovina vo svojej kategórii (Prípitky, Omáčky…). Čo sa spočítať nedá,
+// bežná surovina vo svojej kategórii (Prípitky, Omáčky…); nápoj bez množstva
+// (pivo) v nej ostane bez čísla. Čo sa spočítať nedá,
 // ide do BEZ RECEPTÚRY alebo SKONTROLUJ — kuchyňa nesmie o nič prísť.
 
 import { fmtQty } from './menuCalc'
 import { dishUnitFactor, lineFactor } from './ingredients'
 
-// Jedlá lístka akcie v poradí lístka: prípitky, potom položky sekcií (aj
-// polievka v bloku 0)
+// Jedlá lístka akcie v poradí lístka: nápoje (prípitky, pivo), potom položky
+// sekcií (aj polievka v bloku 0)
 const dishesOf = model => [
   ...model.toasts.flatMap(t => t.lines),
   ...model.sections.flatMap(s => s.items),
@@ -44,6 +45,7 @@ export function buildIngredientSummary({ dates, events, recipes, lines, ingredie
   const ingById  = new Map(ingredients.map(i => [i.id, i]))
 
   const totals   = new Map()  // ingredient_id → súčet v jednotke suroviny
+  const needed   = new Set()  // ingredient_id bez čísla — nápoj bez množstva (pivo): len pripomienka
   const usedIn   = new Map()  // ingredient_id → názvy jedál (poradie lístka, bez opakovania)
   const missing  = new Map()  // bez receptúry: kľúč → { name, amount, unit }
   const check    = new Map()  // skontroluj: kľúč → { name, reason }
@@ -72,6 +74,17 @@ export function buildIngredientSummary({ dates, events, recipes, lines, ingredie
         continue
       }
       if (d.served == null) {
+        // Nápoj bez množstva (pivo), ktorý je sám surovinou — surovina sa ukáže
+        // vo svojej kategórii bez čísla; inak (napr. prípitok pri raute v kg,
+        // keď počet ľudí nie je známy) skontrolovať
+        if (self && d.noQty) {
+          for (const l of own) {
+            needed.add(l.ingredient_id)
+            if (!usedIn.has(l.ingredient_id)) usedIn.set(l.ingredient_id, new Set())
+            usedIn.get(l.ingredient_id).add(d.name)
+          }
+          continue
+        }
         addCheck(d.name, 'v kalkulácii pre kuchyňu nemá množstvo')
         continue
       }
@@ -114,10 +127,15 @@ export function buildIngredientSummary({ dates, events, recipes, lines, ingredie
   const groups = catOrder
     .map(c => ({
       name: c.name,
+      // total null = bez čísla (karta „—", A4 „bez množstva")
       rows: ingredients
-        .filter(i => i.category_id === c.id && totals.get(i.id) > 0)
+        .filter(i => i.category_id === c.id && (totals.get(i.id) > 0 || needed.has(i.id)))
         .sort((a, b) => a.position - b.position)
-        .map(i => ({ name: i.name, total: fmtIngredient(totals.get(i.id), i.unit), dishes: dishNames(i) })),
+        .map(i => ({
+          name: i.name,
+          total: totals.get(i.id) > 0 ? fmtIngredient(totals.get(i.id), i.unit) : null,
+          dishes: dishNames(i),
+        })),
     }))
     .filter(g => g.rows.length)
 

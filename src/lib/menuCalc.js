@@ -3,7 +3,7 @@
 // aby čísla na lístku vždy sedeli s adminom.
 
 import { selCatId } from './menuVariants'
-import { PER_PERSON_BLOCKS } from './menuSummary'
+import { KIDS_TOAST_CATEGORY, PER_PERSON_BLOCKS, TOAST_CATEGORY } from './menuSummary'
 
 // Množstvo: 0.5 → „0,5"
 export const fmtQty = q => String(Number(q)).replace('.', ',')
@@ -17,9 +17,6 @@ const COOKED_RICE = [
 ]
 const isCookedRice = (sel, cat) => COOKED_RICE.some(r => r.category === cat.id && r.item === sel.item_id)
 
-// Prípitok dospelých pijú aj špeciáli — násobí sa dospelými + špeciálmi
-const TOAST_CATEGORY = 'e9d6904c-5fa5-464a-ab00-5fea29f52b49' // Prípitok
-
 // Polievka dospelých (blok 1; deťom ju pridáva zrkadlenie) — podľa ID kategórie
 export const SOUP_CATEGORY = '3d7811c8-e75e-4e6e-a216-ae524365ad2c'
 
@@ -32,12 +29,17 @@ export const SOUP_CATEGORY = '3d7811c8-e75e-4e6e-a216-ae524365ad2c'
 export const SPECIAL_SOUP_CATEGORY = 'd4de68bb-658b-4c07-8501-08761f48897c' // Polievka špeciál
 
 // Počet osôb, ktorým sa v kalkulácii násobí porcia položky kategórie cat
-// v bloku (null = blok sa nenásobí, berie sa naklikané množstvo)
+// v bloku (null = blok sa nenásobí, berie sa naklikané množstvo). Prípitky
+// podľa kategórie v ktoromkoľvek bloku (calc.drinkCount v menuSummaryConfig;
+// null = počet osôb nie je známy, prípitok bez čísla)
 export function calcCount(summary, block, cat) {
-  const count = summary.calc?.countByBlock?.[block] ?? null
-  if (count != null && cat.id === TOAST_CATEGORY) return count + (summary.calc?.specials ?? 0)
-  return count
+  const drink = summary.calc?.drinkCount?.[cat.id]
+  if (drink !== undefined) return drink
+  return summary.calc?.countByBlock?.[block] ?? null
 }
+
+// Prípitky sa násobia počtom osôb ako bloky hlavného jedla (calcQtyOf)
+const TOAST_CATEGORIES = [TOAST_CATEGORY, KIDS_TOAST_CATEGORY]
 
 // Počet osôb v nadpise sekcie (kalkulácia aj zhrnutie pre zákazníka): počet,
 // ktorým sa sekcia násobí, inak počet špeciálov alebo pevný počet bloku (raut)
@@ -89,12 +91,12 @@ export function calcLine(sel, cat, catSels, count) {
 }
 
 // Množstvo jedla kategórie v kalkulácii pre kuchyňu — v jeho jednotke sa píše
-// dávka receptúry (Nastavenia → Menu → receptúra). Bloky násobené počtom osôb:
-// porcia kategórie × osoby (portion = porcia na osobu, split = delí sa pri
+// dávka receptúry (Nastavenia → Menu → receptúra). Bloky násobené počtom osôb
+// a prípitky: porcia kategórie × osoby (portion = porcia na osobu, split = delí sa pri
 // 2+ položkách); ostatné bloky: naklikané množstvo. Rovnaké pravidlá ako calcLine.
 // null = kategória v kalkulácii množstvo nemá.
 export function calcQtyOf(cat) {
-  if (PER_PERSON_BLOCKS.includes(cat.block)) {
+  if (PER_PERSON_BLOCKS.includes(cat.block) || TOAST_CATEGORIES.includes(cat.id)) {
     return cat.default_amount != null
       ? { unit: cat.default_unit ?? null, portion: Number(cat.default_amount), split: !!cat.split_portions }
       : null

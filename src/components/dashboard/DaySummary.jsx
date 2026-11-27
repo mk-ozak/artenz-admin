@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { EVENT_LABEL } from '../../lib/eventTypes'
 import { voLabelWithName } from '../../lib/vo'
 import { buildMenuSections } from '../../lib/menuCalc'
-import { detailsFromRow, hiddenBlocksOf, menuSummaryConfig, ticketTimeOf } from '../../lib/menuSummary'
+import { detailsFromRow, drinksOnOf, hiddenBlocksOf, menuSummaryConfig, ticketTimeOf } from '../../lib/menuSummary'
 import { buildIngredientSummary } from '../../lib/ingredientCalc'
 import { loadRecipeData } from '../../lib/recipeData'
 import { toISO } from '../../utils/diaryWeeks'
@@ -112,12 +112,14 @@ export default function DaySummary({ refreshKey }) {
         // poznámky blokov — sumár ich vypíše pri sekcii s označením akcie
         mainNotes: mainOn ? r.main_notes ?? '' : '',
         rautNotes: rautOn ? r.raut_notes ?? '' : '',
+        mainOn,
+        rautOn,
       })
       const { sections, selsByCat } = buildMenuSections({
         categories:   c.data ?? [],
         selections:   (s.data ?? []).filter(x => x.booking_id === r.id),
         summary,
-        hiddenBlocks: hiddenBlocksOf({ mainOn, rautOn }),
+        hiddenBlocks: hiddenBlocksOf({ mainOn, rautOn, drinksOn: drinksOnOf(r) }),
       })
       return { ...event, model: buildKitchenTicket({ sections, selsByCat, summary }) }
     })

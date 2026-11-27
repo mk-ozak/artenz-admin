@@ -21,14 +21,33 @@ export const RAUT_TOGGLE_BLOCKS = [...RAUT_BLOCKS, RAUT_COMPLETE_BLOCK]
 // Bloky hlavného jedla (dospelí, deti, špeciály) — pri vypnutom hlavnom jedle sa skryjú
 export const MAIN_BLOCKS = [1, 2, 3]
 
+// Nápoje (Prípitok, Detský prípitok, Pivo…) — blok nad hlavným jedlom, vypínače
+// hlavného jedla ani rautu ho neskrývajú; catering a objednávky VO ho nemajú
+// (drinksOnOf). Na lístku do kuchyne sa netlačí ako sekcia, ale pod názvom akcie.
+export const DRINKS_BLOCK = 0
+
+// Prípitky podľa ID kategórie (menu_categories.id) — počet kusov sa ráta
+// z počtu osôb (drinkCount v menuSummaryConfig) aj v starých zamrazených menu,
+// kde ešte boli v blokoch hlavného jedla (1 a 2)
+export const TOAST_CATEGORY      = 'e9d6904c-5fa5-464a-ab00-5fea29f52b49' // Prípitok
+export const KIDS_TOAST_CATEGORY = 'ca3b1eec-d8eb-4323-a227-d8171750d9aa' // Detský prípitok
+
+// Má akcia (riadok bookings) blok Nápoje? Catering ani VO (VO je tiež v sále CATERING) nie
+export const drinksOnOf = row => !row?.is_vo && row?.hall !== 'CATERING'
+
 // Bloky, ktoré kalkulácia pre kuchyňu násobí počtom osôb (porcia kategórie ×
 // osoby) — 1 = dospelí, 2 = deti s jedlom (calc.countByBlock v menuSummaryConfig);
 // v ostatných blokoch sa berie naklikané množstvo
 export const PER_PERSON_BLOCKS = [1, 2]
 
-// Skryté bloky podľa prepínačov Hlavné jedlo / Raut (menu, kalkulácia aj tlač)
-export function hiddenBlocksOf({ mainOn = true, rautOn = true }) {
-  return [...(mainOn ? [] : MAIN_BLOCKS), ...(rautOn ? [] : RAUT_TOGGLE_BLOCKS)]
+// Skryté bloky podľa prepínačov Hlavné jedlo / Raut a nápojov akcie
+// (drinksOnOf) — menu, kalkulácia aj tlač
+export function hiddenBlocksOf({ mainOn = true, rautOn = true, drinksOn = true }) {
+  return [
+    ...(drinksOn ? [] : [DRINKS_BLOCK]),
+    ...(mainOn ? [] : MAIN_BLOCKS),
+    ...(rautOn ? [] : RAUT_TOGGLE_BLOCKS),
+  ]
 }
 
 // "HH:MM:SS" z DB → "HH:MM", prázdne → ''
@@ -41,6 +60,7 @@ export function ticketTimeOf(row) {
 
 // Názvy blokov (sekcie kalkulácie a tlače; aj katalóg pre hlasové zadanie menu)
 export const BLOCK_TITLES = {
+  [DRINKS_BLOCK]: 'Nápoje',
   1: 'Hlavné jedlo - dospelí',
   2: 'Hlavné jedlo deti',
   3: 'Hlavné jedlo špeciál',
@@ -103,12 +123,35 @@ export function rautTotalOf(details) {
     + (Number(details.rautExtra) || 0)
 }
 
+// Počet prípitkov (kusov) podľa kategórie, null = bez čísla:
+//   hlavné jedlo zapnuté: Prípitok = dospelí + špeciály, Detský = deti s jedlom
+//   len raut (podľa ľudí): Prípitok = počet ľudí na raut (toľko, koľko je porcií
+//     v raute), Detský = deti s jedlom, keď sú zadané
+//   raut v kg, ani hlavné jedlo, ani raut: počet ľudí nie je známy → bez čísla
+function drinkCountOf(details, { mainOn, rautOn, rautTotal }) {
+  if (mainOn) {
+    return {
+      [TOAST_CATEGORY]:      (Number(details.guestsAdults) || 0) + (Number(details.guestsSpecials) || 0),
+      [KIDS_TOAST_CATEGORY]: Number(details.guestsKidsMeal) || 0,
+    }
+  }
+  const kidsEntered = details.guestsKidsMeal !== '' && details.guestsKidsMeal != null
+  const byPeople = rautOn && !details.rautByKg
+  return {
+    [TOAST_CATEGORY]:      byPeople ? Math.max(rautTotal, 0) : null,
+    [KIDS_TOAST_CATEGORY]: byPeople && kidsEntered ? Number(details.guestsKidsMeal) || 0 : null,
+  }
+}
+
 // Konfigurácia zhrnutia — sekcie podľa blokov + množstvá z počtov hostí
 // rautTime: čas rautu "HH:MM" — pridá sa k nadpisu sekcie Raut (obrazovka aj tlač);
 //   sumár jedál za viac akcií ho neposiela
 // mainNotes / rautNotes: poznámky blokov Hlavné jedlo / Raut pre lístok do kuchyne
 //   (posiela ich len zapnutý blok)
-export function menuSummaryConfig(details, { printSubtitle = '', ticketInfo, rautTime = '', mainNotes = '', rautNotes = '' } = {}) {
+// mainOn / rautOn: prepínače Hlavné jedlo / Raut — podľa nich sa ráta počet prípitkov
+export function menuSummaryConfig(details, {
+  printSubtitle = '', ticketInfo, rautTime = '', mainNotes = '', rautNotes = '', mainOn = true, rautOn = true,
+} = {}) {
   const rautTotal = rautTotalOf(details)
   // ZADAŤ KILÁ: raut sa nepočíta z počtu ľudí × gramáž — cieľ je zadaná
   // celková hmotnosť a raut nemá počet ľudí (nadpisy sekcií, lístok)
@@ -143,8 +186,8 @@ export function menuSummaryConfig(details, { printSubtitle = '', ticketInfo, rau
         1: Number(details.guestsAdults) || 0,
         2: Number(details.guestsKidsMeal) || 0,
       },
-      // Špeciáli pijú prípitok dospelých (lib/menuCalc → calcCount)
-      specials: Number(details.guestsSpecials) || 0,
+      // Počet prípitkov podľa kategórie (lib/menuCalc → calcCount)
+      drinkCount: drinkCountOf(details, { mainOn, rautOn, rautTotal }),
     },
     // Raut + Prílohy pre raut: naklikané kg vs cieľ = počet ľudí na raut ×
     // (gramáž/1000) kg, pri ZADAŤ KILÁ zadaná celková hmotnosť (Komplet jedlo

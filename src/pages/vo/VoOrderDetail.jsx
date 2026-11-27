@@ -313,6 +313,7 @@ export default function VoOrderDetail() {
               bookingId={order.id}
               editable={canEdit && !editing}
               vo={isVoUser}
+              drinks={false}
               printSubtitle={`${[`Objednávka č. ${voNumber(order)}`, voCustomName(order)].filter(Boolean).join(' – ')}, ${formatDateSk(order.date)}`}
               ticketInfo={isVoUser ? undefined : {
                 title:     voLabelWithName(order),
