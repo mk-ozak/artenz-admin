@@ -15,7 +15,10 @@ export function useStatsThisMonth() {
   useEffect(() => {
     const today = new Date().toISOString().split('T')[0]
     const start = today.slice(0, 7) + '-01'
-    const end   = today.slice(0, 7) + '-31'
+    // Posledný deň mesiaca (30., 31., vo februári 28./29.) — neexistujúci
+    // dátum (napr. 31. 11.) databáza odmietne a počet by sa nenačítal
+    const [y, m] = today.split('-').map(Number)
+    const end   = `${today.slice(0, 7)}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`
 
     supabase
       .from('bookings')
