@@ -7,6 +7,7 @@ import { formatDateSk, formatDateSkYear } from '../../utils/format'
 import { EVENT_LABEL } from '../../lib/eventTypes'
 import { toISO } from '../../utils/diaryWeeks'
 import { VO_COLOR, bookingTitle } from '../../lib/vo'
+import { ticketTimeOf } from '../../lib/menuSummary'
 
 const STRIPE = {
   ARTENZ_PLUS: '#4cbfb3',
@@ -28,8 +29,12 @@ function smsHref(phone, typeLabel, date, hallLabel) {
   return `sms:${phone}?body=${encodeURIComponent(text)}`
 }
 
+// Čas akcie z menu: čas hlavného jedla, pri vypnutom hlavnom jedle čas rautu;
+// bez vytvoreného menu žiadny
+const eventTimeOf = e => (e.menu_created ? ticketTimeOf(e) : '')
+
 // Všetky akcie na najbližších 30 dní (vrátane dneška),
-// zoradené podľa dátumu a v rámci dňa podľa času (bez času na konci dňa).
+// zoradené podľa dátumu a v rámci dňa podľa času z menu (bez času na konci dňa).
 // Klik na položku otvorí modál „Upraviť rezerváciu", ikona menu detail s tvorbou menu
 // (zelené tlačidlo = menu je už vytvorené; zelená ako tlačidlá +/− v menu).
 export default function UpcomingEvents({ refreshKey }) {
@@ -43,13 +48,20 @@ export default function UpcomingEvents({ refreshKey }) {
     end.setDate(today.getDate() + 29)
     supabase
       .from('bookings')
-      .select('id, date, hall, customer_name, event_type, customer_phone, menu_created, is_vo, vo_order_no')
+      .select('id, date, hall, customer_name, event_type, customer_phone, menu_created, is_vo, vo_order_no, main_enabled, main_time, raut_time')
       .is('deleted_at', null)
       .gte('date', toISO(today))
       .lte('date', toISO(end))
       .order('date')
-      .order('main_time', { ascending: true, nullsFirst: false })
-      .then(({ data }) => setEvents(data ?? []))
+      .then(({ data }) => {
+        // v rámci dňa podľa času; čas je "HH:MM" → stačí porovnať text
+        const rows = (data ?? []).map(e => ({ ...e, time: eventTimeOf(e) }))
+        rows.sort((a, b) =>
+          a.date.localeCompare(b.date) ||
+          (!a.time - !b.time) ||
+          a.time.localeCompare(b.time))
+        setEvents(rows)
+      })
   }, [refreshKey])
 
   return (
@@ -77,6 +89,13 @@ export default function UpcomingEvents({ refreshKey }) {
                 <div className="absolute left-0 inset-y-0 w-1" style={{ background: color }} />
                 <div className="flex-1 min-w-0">
                   <p className="text-[14px] font-semibold text-[#1a2830] truncate">
+                    {/* čas pred menom — v riadku s dátumom a sálou na mobile nie je miesto */}
+                    {e.time && (
+                      <span className="inline-block align-[1px] mr-2 px-1.5 py-px rounded-md bg-[#e8eef2]
+                                       text-[11px] font-semibold text-[#3a5160] tabular-nums">
+                        {e.time}
+                      </span>
+                    )}
                     {bookingTitle(e)}
                     <span className="ml-2 text-[11px] font-normal uppercase tracking-wider text-[#9ab0ba]">
                       {typeLabel}
