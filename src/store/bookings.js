@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { apiFetch } from '../lib/apiFetch'
 import { EVENT_LABEL } from '../lib/eventTypes'
 import { menuGuestsMode } from '../lib/menuSummary'
+import { VO_DEFAULT_NAME } from '../lib/vo'
 
 export const HALL_MAP = {
   artenzPlus: 'ARTENZ_PLUS',
@@ -190,7 +191,12 @@ export const useBookingsStore = create((set, get) => ({
   closeModal: () => set({ modalState: null }),
 
   addBooking: async (formData) => {
-    const payload = toBackend(formData)
+    // Objednávka VO zadaná adminom: číslo, stav Koncept, sálu CATERING, typ
+    // a zálohu 0 doplní databáza (trigger bookings_vo_defaults). Názov
+    // „ČIERNE" je len u nás — VO vidí predvolený „Objednávka".
+    const payload = formData.isVo
+      ? { ...toBackend(formData), is_vo: true, customer_name: VO_DEFAULT_NAME }
+      : toBackend(formData)
     console.log('[bookings] addBooking payload:', payload)
     const { data, error } = await supabase
       .from('bookings')
@@ -201,6 +207,12 @@ export const useBookingsStore = create((set, get) => ({
       return error.message
     }
     const newRow = data[0]
+    // Objednávky VO do Google Kalendára nejdú
+    if (formData.isVo) {
+      console.log('[bookings] addBooking success (VO):', newRow.id)
+      set({ modalState: null })
+      return null
+    }
     const result = await syncCalendar('POST', {
       title: calendarTitle(formData),
       hall:  HALL_MAP[formData.venue] ?? formData.venue.toUpperCase(),

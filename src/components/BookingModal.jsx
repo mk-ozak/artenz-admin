@@ -9,7 +9,7 @@ import { postVoice, useVoiceRecorder } from '../hooks/useVoiceRecorder'
 import { voiceResultToForm } from '../lib/voiceBooking'
 import { toISO } from '../utils/diaryWeeks'
 import StatusSegment from './StatusSegment'
-import { VO_KITCHEN_NAME, VO_STATUS_LABEL, VO_STATUS_STYLE, voNumber } from '../lib/vo'
+import { VO_COLOR, VO_KITCHEN_NAME, VO_STATUS_LABEL, VO_STATUS_STYLE, voNumber } from '../lib/vo'
 import SettlementPanel from './SettlementPanel'
 import RecordingOverlay from './RecordingOverlay'
 import DepositsModal from './DepositsModal'
@@ -52,6 +52,8 @@ const EMPTY = {
   deposit: '',
   deposits: [],   // zaplatené zálohy [{ date, amount }]
   notes: '',
+  // Nová objednávka VO (prepínač pri sále CATERING) — len pri pridávaní
+  isVo: false,
 }
 
 export default function BookingModal() {
@@ -139,9 +141,12 @@ export default function BookingModal() {
   const isEdit = modalState.mode === 'edit'
   // Objednávka VO (veľkoobchod) — číslo a stav Koncept/FINAL
   const voOrder = isEdit && modalState.booking?.isVo ? modalState.booking : null
+  // Pridávanie objednávky VO priamo z diára (prepínač pri sále CATERING).
+  // Číslo, stav Koncept, sálu, typ a zálohu 0 doplní databáza.
+  const newVo = !isEdit && !!form.isVo
   // Pri objednávke VO je zákazník vždy „ČIERNE" (názov od VO tu netreba);
   // vo formulári ostáva pôvodný názov, takže sa uložením neprepíše
-  const shownName = voOrder ? VO_KITCHEN_NAME : (form.customerName ?? '')
+  const shownName = voOrder || newVo ? VO_KITCHEN_NAME : (form.customerName ?? '')
   // Rezervácia v minulosti sa už nedá upravovať ani mazať (ani adminom).
   // Lokálny dátum (toISO), nie UTC — inak by sa okolo polnoci posúvala hranica.
   const isPastBooking = isEdit && form.date < toISO(new Date())
@@ -233,11 +238,13 @@ export default function BookingModal() {
     }
   }
 
-  // Zmena sály pri pridávaní: drží pravidlo „CATERING → predvolený typ Catering"
+  // Zmena sály pri pridávaní: drží pravidlo „CATERING → predvolený typ Catering";
+  // objednávka VO je len v sále CATERING (inde sa prepínač vypne)
   function setVenue(venue) {
     setForm(f => ({
       ...f,
       venue,
+      isVo: venue === 'catering' ? f.isVo : false,
       type: venue === 'catering' && f.type === DEFAULT_EVENT_TYPE
         ? 'catering'
         : venue !== 'catering' && f.type === 'catering'
@@ -248,7 +255,7 @@ export default function BookingModal() {
 
   async function handleSubmit(e) {
     e.preventDefault()
-    if (!form.customerName?.trim()) { setError('Meno zákazníka je povinné.'); return }
+    if (!newVo && !form.customerName?.trim()) { setError('Meno zákazníka je povinné.'); return }
     if (!form.date)  { setError('Dátum je povinný.'); return }
     if (!form.venue) { setError('Sála je povinná.'); return }
     if ((!isEdit || moveUnlocked) && form.date < toISO(new Date())) {
@@ -312,11 +319,30 @@ export default function BookingModal() {
         {/* Header */}
         <div className="px-5 py-4 flex items-center justify-between" style={{ background: '#354d5d' }}>
           <h2 className="font-semibold text-sm" style={{ color: '#ddeef6' }}>
-            {isEdit ? (voOrder ? 'Editovať objednávku VO' : 'Editovať rezerváciu') : 'Nová rezervácia'}
+            {isEdit ? (voOrder ? 'Editovať objednávku VO' : 'Editovať rezerváciu')
+                    : (newVo ? 'Nová objednávka VO' : 'Nová rezervácia')}
           </h2>
           {/* Hlasové zadanie — len pri novej rezervácii */}
           {!isEdit && canEdit && (
             <div className="flex items-center gap-2">
+              {/* Nová objednávka VO — prepínač len pri pridávaní do sály CATERING */}
+              {form.venue === 'catering' && (
+                <label className="flex items-center gap-2 mr-2 cursor-pointer">
+                  <span className="text-sm font-bold" style={{ color: '#ddeef6' }}>VO</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={newVo}
+                    aria-label="Objednávka VO"
+                    onClick={() => { setNameMissing(false); set('isVo', !form.isVo) }}
+                    className="relative w-11 h-6 shrink-0 rounded-full transition-colors"
+                    style={{ background: newVo ? VO_COLOR : 'rgba(255,255,255,0.2)' }}
+                  >
+                    <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow
+                                      transition-transform ${newVo ? 'translate-x-5' : ''}`} />
+                  </button>
+                </label>
+              )}
               {voice.phase === 'recording' && (
                 <span className="text-xs animate-pulse" style={{ color: '#ddeef6' }}>Nahrávam…</span>
               )}
@@ -409,17 +435,17 @@ export default function BookingModal() {
                 autoFocus={!isEdit}
                 type="text"
                 value={shownName}
-                disabled={ro || !!voOrder}
+                disabled={ro || !!voOrder || newVo}
                 onChange={e => { setNameMissing(false); set('customerName', e.target.value) }}
                 placeholder="Meno zákazníka / firmy"
                 className={`w-full border rounded-lg px-3 py-2 text-sm
                   focus:outline-none focus:ring-2 focus:border-transparent
                   disabled:opacity-60 disabled:cursor-not-allowed
-                  ${nameMissing
+                  ${nameMissing && !newVo
                     ? 'border-red-400 ring-2 ring-red-200 focus:ring-red-400'
                     : 'border-gray-300 focus:ring-indigo-500'}`}
               />
-              {nameMissing && (
+              {nameMissing && !newVo && (
                 <p className="mt-1 text-xs text-red-600">
                   Meno sa z nahrávky nepodarilo rozpoznať — doplň ho ručne.
                 </p>
@@ -450,7 +476,9 @@ export default function BookingModal() {
             </div>
           </div>
 
-          {/* Event type + záloha (so zaplatenými zálohami je pole ich súčtom) */}
+          {/* Event type + záloha (so zaplatenými zálohami je pole ich súčtom).
+              Novej objednávke VO ich nastaví databáza (catering, bez zálohy). */}
+          {!newVo && (
           <div className="flex gap-3">
             <div className="flex-1 min-w-0">
               <label className="block text-xs font-medium text-gray-700 mb-1.5">Typ akcie</label>
@@ -518,10 +546,11 @@ export default function BookingModal() {
               </div>
             </div>
           </div>
+          )}
 
           {/* Status — objednávka VO má namiesto stavu rezervácie Koncept/FINAL
-              (prepína sa v detaile objednávky) */}
-          {voOrder ? (
+              (prepína sa v detaile objednávky; nová dostane Koncept) */}
+          {newVo ? null : voOrder ? (
             <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
                  style={{ borderColor: '#f3c6b6', background: '#fdf3ef', color: '#7a3a22' }}>
               <span className="font-bold">Objednávka VO č. {voNumber(voOrder)}</span>
@@ -698,7 +727,7 @@ export default function BookingModal() {
                   transition-opacity hover:opacity-90 disabled:opacity-50"
                 style={{ background: '#4cbfb3', color: '#0a2d2a' }}
               >
-                {saving ? 'Ukladám…' : isEdit ? 'Uložiť zmeny' : 'Pridať rezerváciu'}
+                {saving ? 'Ukladám…' : isEdit ? 'Uložiť zmeny' : newVo ? 'Pridať objednávku' : 'Pridať rezerváciu'}
               </button>
               )}
             </div>
