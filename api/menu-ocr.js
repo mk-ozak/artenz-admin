@@ -5,6 +5,8 @@
 // Pro modely (2.5 Pro, 3.1 Pro) nie sú na free tier dostupné (limit 0/0).
 // gemini-3.5-flash je najnovší dostupný Flash (multimodálny, Image aj PDF).
 
+import { requireRole } from './_auth.js'
+
 const GEMINI_MODEL = 'gemini-3.5-flash'
 const GEMINI_URL =
   `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`
@@ -53,6 +55,8 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
+  // Import menu Luna — admin a personál
+  if (!(await requireRole(req, res, ['admin', 'read_only']))) return
 
   const { fileBase64, mimeType } = req.body ?? {}
   if (!fileBase64 || typeof fileBase64 !== 'string') {

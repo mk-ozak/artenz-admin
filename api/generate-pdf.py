@@ -736,9 +736,44 @@ def publish_menu_pdf(pdf: bytes):
     ).raise_for_status()
 
 
+# Kontrola prihlásenia — PDF (a zverejnenie denného menu na web) smie spustiť
+# len prihlásený admin alebo personál, nie ktokoľvek z internetu. Appka posiela
+# token prihláseného používateľa (Authorization: Bearer …); overí ho Supabase
+# Auth a rolu prečíta z profiles s tokenom používateľa (RLS: vlastný profil).
+# Rovnaké pravidlá ako api/_auth.js (tento súbor musí byť sebestačný).
+PDF_ROLES = ("admin", "read_only")
+
+
+def caller_role(auth_header):
+    """Rola volajúceho; None = neprihlásený / neplatný token, '' = bez profilu."""
+    import requests
+    m = re.match(r"\s*Bearer\s+(\S+)", auth_header or "", re.I)
+    if not m:
+        return None
+    url = os.environ["SUPABASE_URL"]
+    key = os.environ["SUPABASE_ANON_KEY"]
+    head = {"apikey": key, "Authorization": f"Bearer {m.group(1)}"}
+    u = requests.get(f"{url}/auth/v1/user", headers=head, timeout=10)
+    uid = u.json().get("id") if u.status_code == 200 else None
+    if not uid:
+        return None
+    p = requests.get(f"{url}/rest/v1/profiles", params={"id": f"eq.{uid}", "select": "role"},
+                     headers=head, timeout=10)
+    rows = p.json() if p.status_code == 200 else []
+    return (rows[0].get("role") or "") if isinstance(rows, list) and rows else ""
+
+
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
+            role = caller_role(self.headers.get("Authorization"))
+            if role not in PDF_ROLES:
+                self.send_response(401 if role is None else 403)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(("Nie ste prihlásený — prihláste sa znova." if role is None
+                                  else "Na túto akciu nemáte oprávnenie.").encode("utf-8"))
+                return
             qs = parse_qs(urlparse(self.path).query)
             week = qs.get("week", [None])[0]                 # 'YYYY-MM-DD' (pondelok), inak aktuálny týždeň
             doc = qs.get("doc", ["menu"])[0]                 # 'menu' | 'stoly' | 'prehlad'

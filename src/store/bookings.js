@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
+import { apiFetch } from '../lib/apiFetch'
 import { EVENT_LABEL } from '../lib/eventTypes'
 import { menuGuestsMode } from '../lib/menuSummary'
 
@@ -45,7 +46,7 @@ export function toFrontend(row) {
 
 async function syncCalendar(method, body) {
   try {
-    const res = await fetch('/api/calendar', {
+    const res = await apiFetch('/api/calendar', {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

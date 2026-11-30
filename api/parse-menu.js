@@ -6,6 +6,8 @@
 // (src/lib/voiceMenu.js), takže tu sa kontrolujú len typy.
 // Model 3.x: temperature sa nenastavuje (odporúčaný default).
 
+import { requireRole } from './_auth.js'
+
 const GEMINI_MODEL = 'gemini-3.5-flash'
 const GEMINI_URL =
   `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`
@@ -163,6 +165,8 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
+  // Diktovanie menu — admin a VO (menu objednávky)
+  if (!(await requireRole(req, res, ['admin', 'vo']))) return
 
   const { audioBase64, mimeType, catalog } = req.body ?? {}
   if (!audioBase64 || typeof audioBase64 !== 'string') {

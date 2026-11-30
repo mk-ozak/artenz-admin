@@ -1,4 +1,5 @@
 import { google } from 'googleapis'
+import { requireRole } from './_auth.js'
 
 const HALL_LABEL = {
   ARTENZ_PLUS: 'ARTENZ PLUS',
@@ -29,6 +30,8 @@ export default async function handler(req, res) {
   if (!process.env.GOOGLE_SERVICE_ACCOUNT_JSON || !process.env.GOOGLE_CALENDAR_ID) {
     return res.status(500).json({ error: 'Google Calendar not configured' })
   }
+  // Rezervácie (a s nimi kalendár) mení len admin
+  if (!(await requireRole(req, res, ['admin']))) return
 
   const calendarId = process.env.GOOGLE_CALENDAR_ID
 

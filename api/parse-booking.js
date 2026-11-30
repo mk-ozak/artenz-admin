@@ -1,6 +1,8 @@
 // Hlasové zadanie rezervácie: audio → Gemini → JSON s poliami rezervácie.
 // GEMINI_API_KEY drží Vercel env, na frontend sa nikdy nedostane.
 
+import { requireRole } from './_auth.js'
+
 const GEMINI_MODEL = 'gemini-2.5-flash-lite'
 const GEMINI_URL =
   `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`
@@ -49,6 +51,8 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
+  // Hlasové zadanie rezervácie — len admin (okno Nová rezervácia)
+  if (!(await requireRole(req, res, ['admin']))) return
 
   const { audioBase64, mimeType } = req.body ?? {}
   if (!audioBase64 || typeof audioBase64 !== 'string') {

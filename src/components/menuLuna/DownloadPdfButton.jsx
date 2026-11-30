@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { IconDownload, IconLoader2, IconChevronDown } from '@tabler/icons-react'
 import { toISO, mondayOf, addDays, weekRangeLabel } from '../../utils/menuDates'
+import { apiFetch } from '../../lib/apiFetch'
 
 // Tlačidlo „Stiahnuť PDF" – po kliknutí ponúkne výber týždňa.
 // `monday` (Date) = predvolený/aktívny týždeň (zvýraznený v zozname).
@@ -34,7 +35,7 @@ export default function DownloadPdfButton({ monday }) {
     try {
       // postupne – prehliadač tak spustí všetky tri sťahovania
       for (const { doc, name } of DOCS) {
-        const res = await fetch(`/api/generate-pdf?week=${iso}&doc=${doc}`)
+        const res = await apiFetch(`/api/generate-pdf?week=${iso}&doc=${doc}`)
         if (!res.ok) {
           const detail = await res.text().catch(() => '')
           throw new Error(detail || `HTTP ${res.status}`)

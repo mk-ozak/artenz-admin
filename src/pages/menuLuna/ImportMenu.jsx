@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { IconCopy, IconCamera, IconFileUpload, IconPencil, IconLoader2, IconArrowLeft } from '@tabler/icons-react'
 import { supabase } from '../../lib/supabase'
+import { apiFetch } from '../../lib/apiFetch'
 import MenuLunaHeader from '../../components/menuLuna/MenuLunaHeader'
 import WeekEditor from '../../components/menuLuna/WeekEditor'
 import { useMenuSettings } from '../../hooks/useMenuSettings'
@@ -125,7 +126,7 @@ export default function ImportMenu() {
         fileBase64 = dataUrl.split(',')[1]
         mimeType = 'image/jpeg'
       }
-      const res = await fetch('/api/menu-ocr', {
+      const res = await apiFetch('/api/menu-ocr', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fileBase64, mimeType }),

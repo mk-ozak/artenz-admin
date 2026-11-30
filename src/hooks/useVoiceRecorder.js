@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { apiFetch } from '../lib/apiFetch'
 
 // Hlasové zadanie: MediaRecorder → base64 → onAudio({ audioBase64, mimeType }).
 // Odoslanie a spracovanie nahrávky rieši volajúci (napr. cez postVoice).
@@ -178,7 +179,7 @@ export function useVoiceRecorder(onAudio, { maxMs = 60_000 } = {}) {
 export async function postVoice(url, body) {
   let res
   try {
-    res = await fetch(url, {
+    res = await apiFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
