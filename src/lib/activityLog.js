@@ -75,6 +75,7 @@ export const FIELD_LABEL = {
   raut_by_kg:      'Raut – zadať kilá',
   raut_kg:         'Celková hmotnosť rautu (kg)',
   menu_created:    'Menu vytvorené',
+  customer_menu_open: 'Zákazník môže upravovať menu',
   // Objednávka VO
   vo_status:       'Stav objednávky',
 }

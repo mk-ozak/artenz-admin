@@ -216,6 +216,22 @@ export default function BookingDetail() {
     setBooking(b => ({ ...b, user_id: null }))
   }
 
+  // Prepínač „Zákazník môže upravovať menu" — ukladá sa hneď (optimisticky
+  // + návrat pri chybe). Vypnutý = zákazník menu na svojej stránke len vidí.
+  async function toggleCustomerMenu() {
+    const next = !customerMenuOpen
+    setBooking(b => ({ ...b, customer_menu_open: next }))
+    setAccessError('')
+    const { error } = await supabase
+      .from('bookings')
+      .update({ customer_menu_open: next })
+      .eq('id', id)
+    if (error) {
+      setAccessError(error.message)
+      setBooking(b => ({ ...b, customer_menu_open: !next }))
+    }
+  }
+
   // Nové heslo pre zákazníka, ktorý to svoje stratil
   async function handleResetPassword() {
     setAccessBusy(true)
@@ -244,6 +260,8 @@ export default function BookingDetail() {
   // Objednávka VO (veľkoobchod): vlastná farba, číslo namiesto typu akcie,
   // Koncept/FINAL namiesto stavu rezervácie, bez prístupu zákazníka
   const isVo      = !!booking?.is_vo
+  // Zákazník môže upravovať menu (prepínač v karte Prístup zákazníka)
+  const customerMenuOpen = booking?.customer_menu_open ?? true
   const color     = booking ? (isVo ? VO_COLOR : (HALL_COLOR[booking.hall] ?? '#4cbfb3')) : '#4cbfb3'
   const typeLabel = form ? (isVo ? voLabel(booking) : (EVENT_LABEL[form.type] ?? form.type ?? 'Akcia')) : ''
 
@@ -437,6 +455,31 @@ export default function BookingDetail() {
                     <p className="text-sm text-gray-700">
                       Zákazník má prístup k detailu tejto rezervácie.
                     </p>
+
+                    {/* Úprava menu zákazníkom — po stretnutí vypnúť */}
+                    <div className="flex items-center justify-between gap-3 rounded-lg border
+                                    border-[#e0e8ec] bg-[#f6f8f9] px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-gray-800">Zákazník môže upravovať menu</p>
+                        <p className="text-[11px] text-[#5d7d8e]">
+                          {customerMenuOpen
+                            ? 'Vyberá jedlá z ponuky, počty hostí a stravu. Po stretnutí vypni.'
+                            : 'Menu má zamknuté — len ho vidí.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={customerMenuOpen}
+                        aria-label="Zákazník môže upravovať menu"
+                        onClick={toggleCustomerMenu}
+                        className={`relative w-11 h-6 shrink-0 rounded-full transition-colors
+                                    ${customerMenuOpen ? 'bg-[#4cbfb3]' : 'bg-[#cfdbe2]'}`}
+                      >
+                        <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow
+                                          transition-transform ${customerMenuOpen ? 'translate-x-5' : ''}`} />
+                      </button>
+                    </div>
 
                     {/* Link */}
                     {customerLink && (

@@ -54,8 +54,12 @@ const computedInputCls = `w-full border border-field-locked-border rounded-lg px
 //   (viď menuGuestsMode v lib/menuSummary)
 // drinks: false = akcia nemá blok Nápoje (catering, VO — drinksOnOf v lib/menuSummary);
 //   výbery v ňom ostávajú uložené, ale nezobrazujú sa, netlačia ani nediktujú
+// customer: menu si vyberá zákazník (stránka Moja rezervácia) — len jedlá
+//   z ponuky, počty hostí, strava, čas a poznámky; bez akcií v hlavičke,
+//   bez množstiev rautu (kilá, gramáž, navyše/menej) a bez sumáru pre kuchyňu
 export default function BookingMenu({
-  bookingId, editable, printSubtitle = '', ticketInfo, customerPrintTarget, vo = false, drinks = true, onGuestsChange,
+  bookingId, editable, printSubtitle = '', ticketInfo, customerPrintTarget, vo = false, drinks = true,
+  customer = false, onGuestsChange,
 }) {
   // Po hromadnej zmene (šablóna / reset) editor remountneme — načíta sa nanovo
   const [refreshKey, setRefreshKey] = useState(0)
@@ -394,8 +398,9 @@ export default function BookingMenu({
         ? 'Raut a prílohy pre raut sú v menu'
         : 'Bez rautu — raut sa nezobrazuje ani netlačí',
       // ZADAŤ KILÁ: namiesto počtu ľudí × gramáž sa zadá rovno celková hmotnosť
-      // rautu (len pri zapnutom raute; VO ho nemá — množstvá rautu určuje kuchyňa)
-      action: rautOn && !vo && (
+      // rautu (len pri zapnutom raute; VO ani zákazník ho nemajú — množstvá
+      // rautu určuje kuchyňa)
+      action: rautOn && !vo && !customer && (
         <button
           type="button"
           aria-pressed={details.rautByKg}
@@ -423,7 +428,7 @@ export default function BookingMenu({
                   inputMode="decimal"
                   placeholder="0"
                   value={details.rautKg}
-                  disabled={!editable || vo}
+                  disabled={!editable || vo || customer}
                   onChange={e => setDetails(d => ({ ...d, rautKg: e.target.value }))}
                   onBlur={() => saveDetail('rautKg')}
                   className={detailInputCls}
@@ -435,6 +440,8 @@ export default function BookingMenu({
                   <label className="block text-xs font-medium text-gray-700 mb-1.5">Počet ľudí na raut</label>
                   <input type="text" readOnly value={rautTotal} className={computedInputCls} />
                 </div>
+                {/* Raut navyše/menej a gramáž sú na nás — zákazník ich nevidí */}
+                {!customer && (<>
                 <div className="min-w-0">
                   <label className="block text-xs font-medium text-gray-700 mb-1.5">Raut navyše/menej</label>
                   <input
@@ -460,6 +467,7 @@ export default function BookingMenu({
                     className={detailInputCls}
                   />
                 </div>
+                </>)}
               </>
             )}
             {timeField('Čas rautu', rautTime, 'raut_time', setRautTime)}
@@ -581,8 +589,8 @@ export default function BookingMenu({
           Menu
         </p>
         {/* Šablóna a vymazanie len keď je menu vytvorené; nastavenia menu vždy pri úprave
-            (tlač je v karte Sumár pre kuchyňu) */}
-        {editable && (
+            (tlač je v karte Sumár pre kuchyňu); zákazník nemá žiadne */}
+        {editable && !customer && (
         <div className="flex items-center gap-1">
           {menuCreated && (
             <>
@@ -648,7 +656,21 @@ export default function BookingMenu({
 
       {/* Menu ešte nevytvorené → ponuka na vytvorenie */}
       {menuCreated === false && (
-        editable ? (
+        editable && customer ? (
+          // Zákazník začína vždy od prázdneho menu (šablóny sú naše)
+          <div className="py-3">
+            <button
+              type="button"
+              onClick={createEmptyMenu}
+              disabled={busy}
+              className="w-full flex items-center justify-center gap-1.5 px-4 py-3 rounded-card
+                         text-sm font-bold transition-opacity hover:opacity-90 disabled:opacity-50"
+              style={{ background: '#4cbfb3', color: '#0a2d2a' }}
+            >
+              <IconPlus size={18} stroke={2.5} /> Začať vyberať menu
+            </button>
+          </div>
+        ) : editable ? (
           <div className="py-3">
             <button
               type="button"
@@ -662,7 +684,9 @@ export default function BookingMenu({
             </button>
           </div>
         ) : (
-          <p className="px-4 py-4 text-sm text-gray-500">Menu nie je vytvorené.</p>
+          <p className="px-4 py-4 text-sm text-gray-500">
+            {customer ? 'Menu zatiaľ nie je pripravené.' : 'Menu nie je vytvorené.'}
+          </p>
         )
       )}
 
@@ -680,10 +704,11 @@ export default function BookingMenu({
           customerPrintTarget={customerPrintTarget}
           printMode={vo ? 'summary-a4' : 'all'}
           customerPrintTitle={vo ? 'Sumár objednávky' : undefined}
-          lockedQtyBlocks={vo ? VO_LOCKED_QTY_BLOCKS : undefined}
-          canAddCatalog={!vo}
+          lockedQtyBlocks={vo || customer ? VO_LOCKED_QTY_BLOCKS : undefined}
+          canAddCatalog={!vo && !customer}
           canAddCustom={vo}
-          showIngredients={!vo}
+          showIngredients={!vo && !customer}
+          showKitchen={!customer}
         />
       )}
 

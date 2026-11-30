@@ -89,10 +89,11 @@ const X_BTN = `w-8 h-8 shrink-0 rounded-lg bg-[#cc8e8e] flex items-center justif
 //   len text v tomto menu (item_id = null), do katalógu ju pridá admin (VO)
 // showIngredients: true = pod Sumárom pre kuchyňu karta Kalkulácia surovín tohto
 //   menu (detail rezervácie; VO nie — suroviny a receptúry sú naše)
+// showKitchen: false = bez karty Sumár pre kuchyňu (množstvá a tlač) — zákazník
 export default function MenuEditor({
   table, ownerColumn, ownerId, editable, extraBeforeBlock, aboveBlock, hiddenBlocks, summary,
   customerPrintTarget, printMode = 'all', customerPrintTitle, lockedQtyBlocks, canAddCatalog = true,
-  canAddCustom = false, showIngredients = false,
+  canAddCustom = false, showIngredients = false, showKitchen = true,
 }) {
   const [categories, setCategories] = useState([])
   const [items, setItems]           = useState([])   // aktívne položky katalógu
@@ -716,11 +717,13 @@ export default function MenuEditor({
                   {selLabel(sel)} — chýba {variantGroupLabel(sel)}
                 </p>
               ))}
-              <p className="mt-1 text-[11px] text-red-600">
-                {editable
-                  ? 'Klikni na položku, vyber variant — alebo ju odškrtni. Kým to nedoplníš, lístok sa nedá vytlačiť.'
-                  : 'Kým sa variant nedoplní, lístok sa nedá vytlačiť.'}
-              </p>
+              {(editable || showKitchen) && (
+                <p className="mt-1 text-[11px] text-red-600">
+                  {editable
+                    ? `Klikni na položku, vyber variant — alebo ju odškrtni.${showKitchen ? ' Kým to nedoplníš, lístok sa nedá vytlačiť.' : ''}`
+                    : 'Kým sa variant nedoplní, lístok sa nedá vytlačiť.'}
+                </p>
+              )}
             </div>
           )}
           {slotBlocks.map(block => {
@@ -833,7 +836,7 @@ export default function MenuEditor({
           )}
 
           {/* Sumár pre kuchyňu — sekcie + stĺpce jednotkové/množstvo */}
-          {summary?.calc && hasAnySelection && (
+          {showKitchen && summary?.calc && hasAnySelection && (
             <div className="rounded-card border border-[#e0e8ec] overflow-hidden bg-white">
               <div className="px-4 py-2 bg-[#8fa6b2]">
                 <p className="text-[10px] font-bold uppercase tracking-[.16em] text-white">

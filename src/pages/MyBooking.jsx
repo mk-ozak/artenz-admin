@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
-import { IconCalendar, IconLogout, IconUsers } from '@tabler/icons-react'
+import { IconCalendar, IconLock, IconLogout, IconUsers } from '@tabler/icons-react'
 import { supabase } from '../lib/supabase'
 import { useAuthStore } from '../store/auth'
 import { formatDateSk } from '../utils/format'
+import { toISO } from '../utils/diaryWeeks'
 import { EVENT_LABEL } from '../lib/eventTypes'
+import { drinksOnOf } from '../lib/menuSummary'
+import BookingMenu from '../components/booking/BookingMenu'
 
 const HALL_COLOR = {
   ARTENZ_PLUS: '#4cbfb3',
@@ -31,13 +34,18 @@ const STATUS_STYLE = {
   potvrdene: { background: '#eaf7f0', color: '#2a8d83' },
 }
 
-// Zákaznícky pohľad – len na čítanie, RLS vráti iba jeho rezerváciu.
+// Zákaznícky pohľad — RLS vráti iba jeho rezerváciu. Údaje rezervácie len
+// na čítanie; menu si zákazník vyberá sám z našej ponuky, kým mu to admin
+// nezamkne (customer_menu_open, prepínač v karte Prístup zákazníka) a kým
+// akcia neprebehla. Databáza mu dovolí meniť len menu (migrácia zakaznik_menu).
 export default function MyBooking() {
   const { fullName, signOut } = useAuthStore()
   const [booking, setBooking] = useState(undefined)
 
-  useEffect(() => {
-    supabase
+  // Pri otvorení a po každej zmene počtov v menu (Očakávaný počet osôb
+  // prepočíta databáza)
+  function loadBooking() {
+    return supabase
       .from('bookings')
       .select('*')
       .is('deleted_at', null)
@@ -47,9 +55,15 @@ export default function MyBooking() {
         if (error) { console.error('[MyBooking] fetch error:', error.message); setBooking(null); return }
         setBooking(data?.[0] ?? null)
       })
-  }, [])
+  }
+
+  useEffect(() => { loadBooking() }, [])
 
   const color = booking ? (HALL_COLOR[booking.hall] ?? '#4cbfb3') : '#4cbfb3'
+  // Lokálny dátum (toISO), nie UTC — ako v detaile rezervácie
+  const isPast   = !!booking && booking.date < toISO(new Date())
+  const menuOpen = booking?.customer_menu_open !== false
+  const canEditMenu = !!booking && menuOpen && !isPast
 
   return (
     <div className="flex flex-col min-h-screen bg-white">
@@ -82,7 +96,7 @@ export default function MyBooking() {
         </div>
       </header>
 
-      <div className="w-full max-w-2xl mx-auto flex-1 px-4 py-4">
+      <div className="w-full max-w-2xl mx-auto flex-1 px-4 py-4 space-y-4">
         {booking === undefined && (
           <p className="text-sm text-[#8aaabb] italic">Načítavam…</p>
         )}
@@ -138,6 +152,32 @@ export default function MyBooking() {
               )}
             </div>
           </div>
+        )}
+
+        {/* Menu — zákazník si vyberá z našej ponuky */}
+        {booking && (
+          <>
+            {canEditMenu ? (
+              <p className="rounded-card border border-[#a8d9d3] bg-[#f1f9f8] px-4 py-3 text-sm text-[#3a5160]">
+                Vyberte si menu z našej ponuky: kliknite na kategóriu a zaškrtnite jedlá.
+                Zmeny sa ukladajú hneď, menu spolu doladíme na stretnutí.
+              </p>
+            ) : !menuOpen && !isPast && (
+              <p className="rounded-card border border-[#e0e8ec] bg-[#f6f8f9] px-4 py-3 text-sm text-[#5d7d8e]
+                            flex items-center gap-2">
+                <IconLock size={16} className="shrink-0" />
+                Menu je uzavreté. Zmeny dohodnite priamo s nami.
+              </p>
+            )}
+            <BookingMenu
+              key={booking.id}
+              bookingId={booking.id}
+              editable={canEditMenu}
+              customer
+              drinks={drinksOnOf(booking)}
+              onGuestsChange={loadBooking}
+            />
+          </>
         )}
       </div>
     </div>
