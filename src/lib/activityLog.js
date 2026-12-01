@@ -92,7 +92,9 @@ export function formatValue(field, value) {
   if (field === 'start_time' || field === 'main_time' || field === 'raut_time') return String(value).slice(0, 5)
   if (field === 'deposit_payments') {
     const arr = Array.isArray(value) ? value : []
-    return arr.length ? arr.map(p => `${p.amount} € (${p.date})`).join(', ') : '—'
+    return arr.length
+      ? arr.map(p => `${p.amount} € (${p.date}${p.method ? `, ${SETTLEMENT_METHOD_LABEL[p.method] ?? p.method}` : ''})`).join(', ')
+      : '—'
   }
   const s = String(value)
   return s.length > 40 ? s.slice(0, 40) + '…' : s

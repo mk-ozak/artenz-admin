@@ -2,8 +2,12 @@ import { useState } from 'react'
 import { IconPlus, IconX } from '@tabler/icons-react'
 import { formatDateSkYear } from '../utils/format'
 import { toISO } from '../utils/diaryWeeks'
+import { SETTLEMENT_METHODS, SETTLEMENT_METHOD_LABEL } from '../lib/settlement'
+import Segmented from './Segmented'
 
-// Evidencia zaplatených záloh: zoznam platieb { date: 'YYYY-MM-DD', amount }.
+// Evidencia zaplatených záloh: zoznam platieb { date: 'YYYY-MM-DD', amount, method }.
+// method = 'cash' | 'prevod' (kľúče ako pri vyúčtovaní); pri novej platbe
+// povinný, staršie platby ho nemajú (zobrazia sa bez spôsobu).
 // Zoznam vlastní rodič (BookingModal) — onChange(next) dostane celé nové pole;
 // súčet do poľa Záloha a uloženie rieši rodič. Suma prvej platby sa
 // predvyplní z poľa Záloha, pri ďalších ju treba zadať.
@@ -12,10 +16,11 @@ export default function DepositsModal({ payments = [], defaultAmount = '', onCha
   const [adding, setAdding] = useState(false)
   const [date, setDate]     = useState(toISO(new Date()))
   const [amount, setAmount] = useState('')
+  const [method, setMethod] = useState(null)
 
   const sum = payments.reduce((s, p) => s + Number(p.amount || 0), 0)
   const n   = Number(amount)
-  const canAdd = Boolean(date) && Number.isInteger(n) && n > 0
+  const canAdd = Boolean(date) && Number.isInteger(n) && n > 0 && Boolean(method)
 
   function startAdd() {
     setDate(toISO(new Date()))
@@ -23,12 +28,13 @@ export default function DepositsModal({ payments = [], defaultAmount = '', onCha
     setAmount(payments.length === 0 && Number(defaultAmount) > 0
       ? String(defaultAmount)
       : '')
+    setMethod(null)
     setAdding(true)
   }
 
   function confirmAdd() {
     if (!canAdd) return
-    const next = [...payments, { date, amount: n }]
+    const next = [...payments, { date, amount: n, method }]
       .sort((a, b) => a.date.localeCompare(b.date))
     onChange(next)
     setAdding(false)
@@ -57,6 +63,12 @@ export default function DepositsModal({ payments = [], defaultAmount = '', onCha
               {payments.map((p, i) => (
                 <li key={`${p.date}-${i}`} className="flex items-center gap-2 px-3 py-2">
                   <span className="flex-1 text-sm text-gray-700">{formatDateSkYear(p.date)}</span>
+                  {p.method && (
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full
+                      bg-gray-100 text-gray-600">
+                      {SETTLEMENT_METHOD_LABEL[p.method] ?? p.method}
+                    </span>
+                  )}
                   <span className="text-sm font-semibold text-gray-900">{Number(p.amount)} €</span>
                   {!readOnly && (
                     <button
@@ -106,6 +118,12 @@ export default function DepositsModal({ payments = [], defaultAmount = '', onCha
                       focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">
+                  Spôsob platby
+                </label>
+                <Segmented options={SETTLEMENT_METHODS} value={method} onChange={setMethod} />
               </div>
               <div className="flex gap-2">
                 <button

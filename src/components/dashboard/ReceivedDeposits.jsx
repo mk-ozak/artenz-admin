@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { useBookingsStore } from '../../store/bookings'
 import { formatDateSkYear } from '../../utils/format'
 import { EVENT_LABEL } from '../../lib/eventTypes'
+import { SETTLEMENT_METHOD_LABEL } from '../../lib/settlement'
 
 // Sekcia „Prijaté zálohy" – 10 naposledy prijatých platieb záloh
 // (z deposit_payments naprieč rezerváciami). Vizuál ako „Očakávané zálohy",
@@ -27,6 +28,7 @@ export default function ReceivedDeposits({ refreshKey }) {
             booking:  b,
             paidDate: p.date,
             amount:   Number(p.amount || 0),
+            method:   p.method ? (SETTLEMENT_METHOD_LABEL[p.method] ?? p.method) : null,
           }))
         )
         payments.sort((a, b) => (a.paidDate < b.paidDate ? 1 : a.paidDate > b.paidDate ? -1 : 0))
@@ -61,7 +63,9 @@ export default function ReceivedDeposits({ refreshKey }) {
             </div>
             <div className="text-right shrink-0">
               <p className="text-sm font-semibold text-gray-700">{r.amount} €</p>
-              <p className="text-xs text-gray-400">prijaté {formatDateSkYear(r.paidDate)}</p>
+              <p className="text-xs text-gray-400">
+                prijaté {formatDateSkYear(r.paidDate)}{r.method ? ` · ${r.method}` : ''}
+              </p>
             </div>
           </li>
         ))}

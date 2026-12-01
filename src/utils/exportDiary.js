@@ -208,7 +208,8 @@ export async function exportAllBookings() {
                         : Number(b.deposit_amount) === 0 ? 'Bez zálohy'
                         : Number(b.deposit_amount),
       depositPayments: payments
-        .map(p => `${skDate(p.date)} – ${Number(p.amount)} €`)
+        .map(p => `${skDate(p.date)} – ${Number(p.amount)} €`
+          + (p.method ? ` (${SETTLEMENT_METHOD_LABEL[p.method] ?? p.method})` : ''))
         .join(' • '),
       settlementDoc:    SETTLEMENT_DOCUMENT_LABEL[b.settlement_document] ?? '',
       settlementMethod: SETTLEMENT_METHOD_LABEL[b.settlement_method] ?? '',
