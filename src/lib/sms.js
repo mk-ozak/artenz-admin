@@ -6,18 +6,25 @@ import { formatDateSkYear } from '../utils/format'
 // len na jeho pokyn. Odosiela sa vždy cez okno SmsDialog (kontrola a úprava).
 
 // Platobné údaje — IBAN bez medzier (ľahšie kopírovanie do bankovej appky)
-const PAYMENT_ACCOUNT = 'MARTENZ, s.r.o., IBAN: SK0909000000005144434708'
+const PAYMENT_ACCOUNT = 'MARTENZ, s.r.o., IBAN SK0909000000005144434708'
 const AUTO_NOTE       = '[Toto je automatická správa.]'
 
 // Najdlhšia SMS s diakritikou, ktorú brána pošle (BulkGate, Unicode)
 export const SMS_MAX = 268
 
-// Výzva na zálohu; variabilný symbol = dátum akcie ako RRRRMMDD
+// Dátum číselne bez medzier: 2027-06-12 → „12.6.2027" (kratšia SMS)
+function numericDate(dateISO) {
+  const [y, m, d] = (dateISO ?? '').split('-')
+  return y && m && d ? `${Number(d)}.${Number(m)}.${y}` : ''
+}
+
+// Výzva na zálohu — skrátená, aby sa vždy zmestila do 3 SMS (najdlhšia 187
+// znakov z 201); variabilný symbol = dátum akcie ako RRRRMMDD
 export function paymentSmsText({ typeLabel, dateISO, amount, hallLabel }) {
   const vs = (dateISO ?? '').replaceAll('-', '')
   return (
-    `Dobrý deň, k Vašej rezervácii v ${hallLabel || 'Artenz'} (${typeLabel}, ${formatDateSkYear(dateISO)}) ` +
-    `prosíme o úhradu zálohy ${amount} €. ${PAYMENT_ACCOUNT}, VS: ${vs}. Ďakujeme. ${AUTO_NOTE}`
+    `Dobrý deň, k rezervácii v ${hallLabel || 'Artenz'} (${typeLabel}, ${numericDate(dateISO)}) ` +
+    `prosíme o zálohu ${amount} €. ${PAYMENT_ACCOUNT}, VS ${vs}. Ďakujeme. ${AUTO_NOTE}`
   )
 }
 
