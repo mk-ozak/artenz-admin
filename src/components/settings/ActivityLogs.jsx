@@ -34,21 +34,26 @@ export default function ActivityLogs() {
   const [loading, setLoading] = useState(true)
   const [error, setError]     = useState(null)
   const [userFilter, setUserFilter] = useState('')
+  // Len odoslané SMS — filtruje databáza, aby sa ukázalo posledných 300 SMS,
+  // nie len SMS medzi posledných 300 záznamami
+  const [smsOnly, setSmsOnly]       = useState(false)
 
   useEffect(() => {
-    Promise.all([
-      supabase
-        .from('activity_logs')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(300),
-      fetchUserNames(),
-    ]).then(([{ data, error }, userNames]) => {
+    let cancelled = false
+    let query = supabase
+      .from('activity_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(300)
+    if (smsOnly) query = query.eq('action', 'sms_send')
+    Promise.all([query, fetchUserNames()]).then(([{ data, error }, userNames]) => {
+      if (cancelled) return
       if (error) setError(error.message)
       else { setLogs(data ?? []); setNames(userNames) }
       setLoading(false)
     })
-  }, [])
+    return () => { cancelled = true }
+  }, [smsOnly])
 
   const users    = [...new Set(logs.map(l => userLabel(l, names)))].sort((a, b) => a.localeCompare(b, 'sk'))
   const filtered = userFilter ? logs.filter(l => userLabel(l, names) === userFilter) : logs
@@ -71,8 +76,8 @@ export default function ActivityLogs() {
 
   return (
     <div className="space-y-4">
-      {/* Filter podľa používateľa */}
-      <div className="flex items-center gap-2">
+      {/* Filter podľa používateľa a len odoslané SMS */}
+      <div className="flex items-center gap-x-2 gap-y-2 flex-wrap">
         <label className="text-xs font-medium text-gray-500">Používateľ:</label>
         <select
           value={userFilter}
@@ -83,6 +88,15 @@ export default function ActivityLogs() {
           <option value="">Všetci</option>
           {users.map(u => <option key={u} value={u}>{u}</option>)}
         </select>
+        <label className="flex items-center gap-1.5 ml-1 text-sm text-gray-700 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={smsOnly}
+            onChange={e => setSmsOnly(e.target.checked)}
+            className="w-4 h-4 accent-[#4cbfb3]"
+          />
+          Odoslal SMS
+        </label>
         <span className="text-xs text-gray-400 ml-auto">
           {filtered.length} {filtered.length === 1 ? 'záznam' : filtered.length < 5 ? 'záznamy' : 'záznamov'}
         </span>
