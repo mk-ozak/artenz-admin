@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { IconArrowLeft, IconCalendar, IconCopy, IconKey, IconMessage, IconPencil, IconPhone } from '@tabler/icons-react'
 import { supabase } from '../lib/supabase'
 import { usersApi } from '../lib/usersApi'
-import { formatDateSk, formatDateSkYear } from '../utils/format'
+import { formatDateSk } from '../utils/format'
 import { EVENT_LABEL } from '../lib/eventTypes'
 import { useBookingsStore } from '../store/bookings'
 import { useAuthStore } from '../store/auth'
@@ -17,6 +17,8 @@ import { hallShortOf } from '../utils/kitchenTicket'
 import { drinksOnOf, menuGuestsMode } from '../lib/menuSummary'
 import { VO_COLOR, voCustomName, voLabel, voLabelWithName, voTitle } from '../lib/vo'
 import VoStatusToggle from '../components/vo/VoStatusToggle'
+import SmsDialog from '../components/SmsDialog'
+import { contactSmsText, smsHref } from '../lib/sms'
 
 const HALL_COLOR = {
   ARTENZ_PLUS: '#4cbfb3',
@@ -72,6 +74,9 @@ export default function BookingDetail() {
   const navigate = useNavigate()
   const { openEditModal, modalState } = useBookingsStore()
   const isAdmin = useAuthStore(s => s.role) === 'admin'
+  // Okno SMS (admin — brána BulkGate); smsSent obnoví Históriu rezervácie
+  const [smsOpen, setSmsOpen] = useState(false)
+  const [smsSent, setSmsSent] = useState(0)
 
   const [booking, setBooking] = useState(undefined) // undefined = načítava, null = nenašlo sa
   const [form, setForm] = useState(null)
@@ -264,6 +269,10 @@ export default function BookingDetail() {
   const customerMenuOpen = booking?.customer_menu_open ?? true
   const color     = booking ? (isVo ? VO_COLOR : (HALL_COLOR[booking.hall] ?? '#4cbfb3')) : '#4cbfb3'
   const typeLabel = form ? (isVo ? voLabel(booking) : (EVENT_LABEL[form.type] ?? form.type ?? 'Akcia')) : ''
+  // Kontaktná SMS — začiatok textu, zvyšok sa dopíše
+  const contactText = form
+    ? contactSmsText({ hallLabel: HALL_LABEL[booking.hall] ?? booking.hall, typeLabel, dateISO: booking.date })
+    : ''
 
   return (
     <div className="flex flex-col min-h-screen bg-white">
@@ -332,18 +341,30 @@ export default function BookingDetail() {
                     >
                       <IconPhone size={16} />
                     </a>
-                    <a
-                      href={`sms:${form.phone.replace(/\s+/g, '')}?body=${encodeURIComponent(
-                        `Dobrý deň, kontaktujeme Vás ohľadom Vašej rezervácie v ${HALL_LABEL[booking.hall] ?? booking.hall} (${typeLabel}, ${formatDateSkYear(booking.date)}). `
-                      )}`}
-                      title={`SMS na ${form.phone}`}
-                      aria-label="Poslať SMS"
-                      className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
-                                 justify-center text-[#3a5160] hover:bg-[#eef2fa] hover:text-[#4a6bb8]
-                                 transition-colors"
-                    >
-                      <IconMessage size={16} />
-                    </a>
+                    {isAdmin ? (
+                      <button
+                        type="button"
+                        onClick={() => setSmsOpen(true)}
+                        title={`SMS na ${form.phone}`}
+                        aria-label="Poslať SMS"
+                        className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
+                                   justify-center text-[#3a5160] hover:bg-[#eef2fa] hover:text-[#4a6bb8]
+                                   transition-colors"
+                      >
+                        <IconMessage size={16} />
+                      </button>
+                    ) : (
+                      <a
+                        href={smsHref(form.phone, contactText)}
+                        title={`SMS na ${form.phone}`}
+                        aria-label="Poslať SMS"
+                        className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
+                                   justify-center text-[#3a5160] hover:bg-[#eef2fa] hover:text-[#4a6bb8]
+                                   transition-colors"
+                      >
+                        <IconMessage size={16} />
+                      </a>
+                    )}
                   </span>
                 )}
               </div>
@@ -569,7 +590,7 @@ export default function BookingDetail() {
             <div ref={setCustomerPrintSlot} className="empty:hidden" />
 
             {/* História rezervácie (logy) — úplne naspodu, len admin */}
-            {isAdmin && <BookingHistory bookingId={id} booking={booking} access={access} vo={isVo} />}
+            {isAdmin && <BookingHistory bookingId={id} booking={booking} access={access} vo={isVo} reloadKey={smsSent} />}
           </>
         )}
 
@@ -582,6 +603,19 @@ export default function BookingDetail() {
 
       {/* Modál „Editovať rezerváciu" — rovnaký ako z diára */}
       <BookingModal />
+
+      {smsOpen && form && (
+        <SmsDialog
+          title="Poslať SMS"
+          phone={form.phone?.replace(/\s+/g, '')}
+          text={contactText}
+          bookingId={id}
+          customerName={form.customerName}
+          kind="contact"
+          onClose={() => setSmsOpen(false)}
+          onSent={() => setSmsSent(n => n + 1)}
+        />
+      )}
     </div>
   )
 }

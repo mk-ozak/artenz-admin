@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { formatDateSkYear } from '../utils/format'
+import SmsDialog from './SmsDialog'
+import { confirmSmsText, paymentSmsText } from '../lib/sms'
 
 const STATUSES = [
   { value: 'dopyt',     label: 'Nezáväzný dopyt' },
@@ -10,28 +11,26 @@ const STATUSES = [
 // Rýchla voľba výšky zálohy (prepnutie na „Čakajúca záloha" bez zadanej zálohy)
 const DEPOSIT_PRESETS = [50, 100, 200]
 
-// Platobné údaje do SMS — IBAN bez medzier (ľahšie kopírovanie do bankovej appky)
-const PAYMENT_ACCOUNT = 'MARTENZ, s.r.o., IBAN: SK0909000000005144434708'
-
-// Variabilný symbol: dátum akcie ako RRRRMMDD
-function paymentSms(phone, { typeLabel, dateISO, amount, hallLabel }) {
-  const vs   = (dateISO ?? '').replaceAll('-', '')
-  const text =
-    `Dobrý deň, k Vašej rezervácii v ${hallLabel || 'Artenz'} (${typeLabel}, ${formatDateSkYear(dateISO)}) ` +
-    `prosíme o úhradu zálohy ${amount} €. ${PAYMENT_ACCOUNT}, VS: ${vs}. Ďakujeme. ` +
-    `[Toto je automaticky generovaná správa.]`
-  return `sms:${phone}?body=${encodeURIComponent(text)}`
+// Ponuka SMS po zmene stavu (text v src/lib/sms.js, odoslanie cez SmsDialog)
+const SMS_OFFER = {
+  payment: { title: 'Platobné údaje',        question: 'Chceš odoslať SMS s platobnými údajmi?' },
+  confirm: { title: 'Potvrdenie rezervácie', question: 'Chceš odoslať SMS s potvrdením rezervácie?' },
 }
 
 // Prepínač stavu rezervácie s ochranou potvrdeného stavu a logikou zálohy:
 //  - potvrdene → zobrazené len jedno tlačidlo; zmena stavu vyžaduje prepis mena
 //  - dopyt/zaloha → kliknutie na „Čakajúca záloha" vyhodnotí pole Záloha:
-//      prázdne → ponuka výšky zálohy: Bez zálohy (0 € + Potvrdené, bez SMS),
-//                50/100/200 € (zapíše sumu, Čakajúca záloha + SMS),
+//      prázdne → ponuka výšky zálohy: Bez zálohy (0 € + Potvrdené + SMS potvrdenia),
+//                50/100/200 € (zapíše sumu, Čakajúca záloha + SMS s platobnými údajmi),
 //                Iná suma (zmena stavu sa ruší, bez SMS, focus na pole Záloha)
-//      0       → bez SMS, rovno Potvrdené
+//      0       → rovno Potvrdené + ponuka SMS potvrdenia
 //      > 0     → ponuka SMS s platobnými údajmi, stav ostáva Čakajúca záloha
-//  - priame „Potvrdené" → len nastaví stav (žiadna SMS, žiadny dialóg)
+//  - priame „Potvrdené" → nastaví stav + ponuka SMS potvrdenia (prázdna záloha
+//    sa najprv spýta „Záloha je nulová?")
+//  - každá ponuka SMS: Nie / Áno → okno SmsDialog (kontrola, úprava, ODOSLAŤ);
+//    potvrdenie spomenie prijatú zálohu len pri zapísanej platbe (paidAmount > 0)
+//  - SMS s platobnými údajmi neodišla (Nie v ponuke alebo Zrušiť v okne) →
+//    otázka: ponechať Čakajúca záloha / vrátiť na Nezáväzný dopyt (záloha ostáva)
 //  - onChange(next) / onSetDeposit(v) volá rodič — ten okamžite uloží (ak edit)
 export default function StatusSegment({
   value,
@@ -44,12 +43,18 @@ export default function StatusSegment({
   typeLabel = '',
   dateISO = '',
   amount = 0,
+  paidAmount = 0,
   hallLabel = '',
+  bookingId = null,
   disabled = false,
 }) {
   const [unlockOpen, setUnlockOpen] = useState(false)
   const [unlockText, setUnlockText] = useState('')
-  const [smsOpen, setSmsOpen]       = useState(false)
+  // Ponuka SMS (null | 'payment' | 'confirm') a otvorené okno SMS (rovnaké hodnoty)
+  const [smsOffer, setSmsOffer]     = useState(null)
+  const [smsDialog, setSmsDialog]   = useState(null)
+  // Platobná SMS neodišla → otázka, či ponechať Čakajúca záloha
+  const [askKeep, setAskKeep]       = useState(false)
   // Suma do SMS zvolená v ponuke zálohy — prekryje prop `amount`, ktorý sa
   // z rodiča vráti až po prepočte formulára
   const [smsAmount, setSmsAmount]   = useState(null)
@@ -69,25 +74,31 @@ export default function StatusSegment({
     const empty = deposit === '' || deposit == null
     if (next === 'zaloha') {
       if (empty) { setAskDeposit(true); return }                   // ponúkni výšku zálohy
-      if (Number(deposit) === 0) { onChange('potvrdene'); return } // vedome bez zálohy → Potvrdené
+      if (Number(deposit) === 0) { confirmBooking(); return }      // vedome bez zálohy → Potvrdené
       onChange('zaloha')                                          // > 0 → SMS, stav Čakajúca záloha
       setSmsAmount(null)
-      setSmsOpen(true)
+      setSmsOffer('payment')
       return
     }
     if (next === 'potvrdene') {
       if (empty) { setAskZero('Záloha je nulová?'); return }       // spýtaj sa pri priamom potvrdení
-      onChange('potvrdene')                                       // záloha zadaná → len potvrď
+      confirmBooking()                                            // záloha zadaná → potvrď
       return
     }
     onChange(next)   // „Nezáväzný dopyt"
   }
 
-  // „Bez zálohy" = záloha 0 a rovno Potvrdené (SMS sa nepripravuje)
+  // Potvrdené + ponuka SMS s potvrdením rezervácie
+  function confirmBooking() {
+    onChange('potvrdene')
+    setSmsOffer('confirm')
+  }
+
+  // „Bez zálohy" = záloha 0 a rovno Potvrdené
   function pickNoDeposit() {
     setAskDeposit(false)
     onSetDeposit(0)
-    onChange('potvrdene')
+    confirmBooking()
   }
   // Preset sumy = zapíš zálohu, stav Čakajúca záloha a ponúkni SMS
   function pickDeposit(v) {
@@ -95,7 +106,7 @@ export default function StatusSegment({
     onSetDeposit(v)
     onChange('zaloha')
     setSmsAmount(v)
-    setSmsOpen(true)
+    setSmsOffer('payment')
   }
   // „Iná suma" = zmena stavu sa ruší, len focus na pole Záloha (bez SMS)
   function pickCustomDeposit() {
@@ -107,12 +118,19 @@ export default function StatusSegment({
   function confirmZero() {
     setAskZero(null)
     onSetDeposit(0)
-    onChange('potvrdene')
+    confirmBooking()
   }
   // Nie = zruš prepnutie (stav ostáva), vráť na zadanie výšky zálohy (focus)
   function cancelZero() {
     setAskZero(null)
     onFocusDeposit()
+  }
+
+  // Text SMS pre okno — pri otvorení (suma z ponuky zálohy má prednosť)
+  function smsText(kind) {
+    return kind === 'payment'
+      ? paymentSmsText({ typeLabel, dateISO, amount: smsAmount ?? amount, hallLabel })
+      : confirmSmsText({ typeLabel, dateISO, hallLabel, paid: Number(paidAmount) > 0 })
   }
 
   function confirmUnlock() {
@@ -206,15 +224,16 @@ export default function StatusSegment({
         </div>
       )}
 
-      {/* Ponuka SMS s platobnými údajmi (dopyt → čakajúca záloha) */}
-      {smsOpen && (
+      {/* Ponuka SMS po zmene stavu: platobné údaje (→ Čakajúca záloha)
+          alebo potvrdenie rezervácie (→ Potvrdené) */}
+      {smsOffer && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 px-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden">
             <div className="px-5 py-4" style={{ background: '#354d5d' }}>
-              <h2 className="font-semibold text-sm" style={{ color: '#ddeef6' }}>Platobné údaje</h2>
+              <h2 className="font-semibold text-sm" style={{ color: '#ddeef6' }}>{SMS_OFFER[smsOffer].title}</h2>
             </div>
             <div className="p-5 space-y-4">
-              <p className="text-sm text-gray-700">Chceš odoslať SMS s platobnými údajmi?</p>
+              <p className="text-sm text-gray-700">{SMS_OFFER[smsOffer].question}</p>
               {!smsPhone && (
                 <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg">
                   Rezervácia nemá telefónne číslo — SMS sa nedá pripraviť.
@@ -223,24 +242,72 @@ export default function StatusSegment({
               <div className="flex gap-3">
                 <button
                   type="button"
-                  onClick={() => setSmsOpen(false)}
+                  onClick={() => { if (smsOffer === 'payment') setAskKeep(true); setSmsOffer(null) }}
                   className="flex-1 px-4 py-2.5 border border-gray-300 text-gray-700 text-sm
                     font-medium rounded-lg hover:bg-gray-50 transition-colors"
                 >
                   Nie
                 </button>
                 {smsPhone && (
-                  <a
-                    href={paymentSms(smsPhone, { typeLabel, dateISO, amount: smsAmount ?? amount, hallLabel })}
-                    onClick={() => setSmsOpen(false)}
+                  <button
+                    type="button"
+                    onClick={() => { setSmsDialog(smsOffer); setSmsOffer(null) }}
                     className="flex-1 px-4 py-2.5 text-sm font-bold rounded-lg text-center
                       transition-opacity hover:opacity-90"
                     style={{ background: '#4cbfb3', color: '#0a2d2a' }}
                   >
                     Áno, pripraviť SMS
-                  </a>
+                  </button>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Okno SMS — kontrola a úprava textu, odoslanie cez bránu */}
+      {smsDialog && (
+        <SmsDialog
+          title={SMS_OFFER[smsDialog].title}
+          phone={smsPhone}
+          text={smsText(smsDialog)}
+          bookingId={bookingId}
+          customerName={customerName}
+          kind={smsDialog}
+          onClose={result => {
+            if (smsDialog === 'payment' && result === 'cancel') setAskKeep(true)
+            setSmsDialog(null)
+          }}
+        />
+      )}
+
+      {/* Platobná SMS neodišla — ponechať stav, alebo vrátiť na dopyt */}
+      {askKeep && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 px-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden">
+            <div className="px-5 py-4" style={{ background: '#354d5d' }}>
+              <h2 className="font-semibold text-sm" style={{ color: '#ddeef6' }}>Stav rezervácie</h2>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-sm text-gray-700">
+                SMS s platobnými údajmi sa neodoslala. Aký stav má rezervácia mať?
+              </p>
+              <button
+                type="button"
+                onClick={() => setAskKeep(false)}
+                className="w-full px-4 py-2.5 text-sm font-bold rounded-lg transition-opacity hover:opacity-90"
+                style={{ background: '#4cbfb3', color: '#0a2d2a' }}
+              >
+                Ponechať Čakajúca záloha
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAskKeep(false); onChange('dopyt') }}
+                className="w-full px-4 py-2.5 border border-gray-300 text-gray-700 text-sm
+                  font-medium rounded-lg hover:bg-gray-50 transition-colors"
+              >
+                Vrátiť na Nezáväzný dopyt
+              </button>
             </div>
           </div>
         </div>

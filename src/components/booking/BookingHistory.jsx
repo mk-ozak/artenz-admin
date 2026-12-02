@@ -26,11 +26,12 @@ function onlyVisibleChanges(log) {
 //   • záznamy rezervácie (entity_id = id rezervácie)
 //   • vytvorenie prístupu zákazníka (details.booking_id)
 //   • nové heslo / odobratie prístupu (entity_id = zákaznícky účet z predošlého)
-// booking/access sa menia po uložení v modáli a pri zmenách prístupu →
-// história sa načíta znova.
+//   • odoslané SMS cez bránu (entity 'sms', details.booking_id) — s textom
+// booking/access sa menia po uložení v modáli a pri zmenách prístupu,
+// reloadKey po odoslaní SMS → história sa načíta znova.
 // vo: objednávka VO (texty „…objednávku"); restricted: históriu číta VO —
 // vidí len zmeny polí objednávky, nie naše interné údaje (cena, záloha…).
-export default function BookingHistory({ bookingId, booking, access, vo = false, restricted = false }) {
+export default function BookingHistory({ bookingId, booking, access, vo = false, restricted = false, reloadKey = 0 }) {
   const [logs, setLogs]   = useState([])
   const [names, setNames] = useState({})  // { user_id: meno }
 
@@ -73,7 +74,7 @@ export default function BookingHistory({ bookingId, booking, access, vo = false,
 
     load()
     return () => { cancelled = true }
-  }, [bookingId, booking, access, restricted])
+  }, [bookingId, booking, access, restricted, reloadKey])
 
   if (!logs.length) return null
 
@@ -92,6 +93,11 @@ export default function BookingHistory({ bookingId, booking, access, vo = false,
             </span>
             {' · '}
             {userLabel(log, names)}
+            {log.action === 'sms_send' && (
+              <p className="pl-3 whitespace-pre-wrap">
+                na {log.details?.phone}: „{log.details?.text}“
+              </p>
+            )}
             {log.details?.changes && (
               <ul className="pl-3">
                 {Object.entries(log.details.changes).map(([field, [oldVal, newVal]]) => (

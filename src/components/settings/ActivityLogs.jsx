@@ -13,6 +13,7 @@ const ACTION_BADGE = {
   customer_access_create: 'bg-teal-100 text-teal-700',
   user_delete:            'bg-red-100 text-red-700',
   user_password_reset:    'bg-amber-100 text-amber-700',
+  sms_send:               'bg-sky-100 text-sky-700',
 }
 
 function detailText(log) {
@@ -23,6 +24,7 @@ function detailText(log) {
   if (log.entity === 'booking') {
     return [d.customer_name, d.date, HALL_LABEL[d.hall] ?? d.hall].filter(Boolean).join(' · ')
   }
+  if (log.entity === 'sms') return [d.customer_name, d.phone].filter(Boolean).join(' · ')
   return [d.full_name || d.customer_name, d.email, d.role].filter(Boolean).join(' · ')
 }
 
@@ -104,6 +106,10 @@ export default function ActivityLogs() {
                       {detailText(log)}
                     </span>
                   </div>
+                  {/* Text odoslanej SMS */}
+                  {log.action === 'sms_send' && log.details?.text && (
+                    <p className="mt-1 text-xs text-gray-500 whitespace-pre-wrap">„{log.details.text}“</p>
+                  )}
                   {/* Zmenené polia pri úprave: Stav: Čakajúca záloha → Potvrdené */}
                   {log.details?.changes && (
                     <ul className="mt-1 space-y-0.5">

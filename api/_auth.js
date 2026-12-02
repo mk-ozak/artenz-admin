@@ -8,8 +8,9 @@
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
 const SUPABASE_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
 
-// Pustí volanie len prihlásenému používateľovi s jednou z rolí `roles`.
-// Inak sám odpovie 401 / 403 / 500 a vráti false — handler potom len skončí:
+// Pustí volanie len prihlásenému používateľovi s jednou z rolí `roles` a vráti
+// ho ({ id, email } — napr. pre zápis do logov). Inak sám odpovie
+// 401 / 403 / 500 a vráti false — handler potom len skončí:
 //   if (!(await requireRole(req, res, ['admin']))) return
 export async function requireRole(req, res, roles) {
   if (!SUPABASE_URL || !SUPABASE_KEY) {
@@ -39,7 +40,7 @@ export async function requireRole(req, res, roles) {
       res.status(403).json({ error: 'Na túto akciu nemáte oprávnenie.' })
       return false
     }
-    return true
+    return { id: user.id, email: user.email ?? null }
   } catch (e) {
     res.status(500).json({ error: `Kontrola prihlásenia zlyhala: ${e.message}` })
     return false

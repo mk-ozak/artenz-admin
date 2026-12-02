@@ -15,6 +15,7 @@ export const ACTION_LABEL = {
   customer_access_create: 'Vytvoril zákaznícky prístup',
   user_delete:            'Zmazal používateľa',
   user_password_reset:    'Resetoval heslo',
+  sms_send:               'Odoslal SMS',
 }
 
 // Tie isté akcie pri objednávke VO

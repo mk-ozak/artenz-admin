@@ -574,7 +574,9 @@ export default function BookingModal() {
               typeLabel={typeLabel}
               dateISO={form.date}
               amount={Number(form.deposit) > 0 ? Number(form.deposit) : (Number(form.estimatedPrice) || 0)}
+              paidAmount={(form.deposits ?? []).reduce((s, p) => s + Number(p.amount || 0), 0)}
               hallLabel={venueName}
+              bookingId={isEdit ? modalState.booking?.id ?? null : null}
             />
           </div>
           )}

@@ -3,11 +3,14 @@ import { useNavigate } from 'react-router-dom'
 import { IconCalendar, IconMessage, IconPhone, IconToolsKitchen2 } from '@tabler/icons-react'
 import { supabase } from '../../lib/supabase'
 import { useBookingsStore } from '../../store/bookings'
-import { formatDateSk, formatDateSkYear } from '../../utils/format'
+import { useAuthStore } from '../../store/auth'
+import { formatDateSk } from '../../utils/format'
 import { EVENT_LABEL } from '../../lib/eventTypes'
 import { toISO } from '../../utils/diaryWeeks'
 import { VO_COLOR, bookingTitle } from '../../lib/vo'
 import { ticketTimeOf } from '../../lib/menuSummary'
+import { contactSmsText, smsHref } from '../../lib/sms'
+import SmsDialog from '../SmsDialog'
 
 const STRIPE = {
   ARTENZ_PLUS: '#4cbfb3',
@@ -23,12 +26,6 @@ const HALL_LABEL = {
   CATERING:    'CATERING',
 }
 
-// Predvyplnený text SMS (?body= funguje na Androide aj novšom iOS)
-function smsHref(phone, typeLabel, date, hallLabel) {
-  const text = `Dobrý deň, kontaktujeme Vás ohľadom Vašej rezervácie v ${hallLabel} (${typeLabel}, ${formatDateSkYear(date)}). `
-  return `sms:${phone}?body=${encodeURIComponent(text)}`
-}
-
 // Čas akcie z menu: čas hlavného jedla, pri vypnutom hlavnom jedle čas rautu;
 // bez vytvoreného menu žiadny
 const eventTimeOf = e => (e.menu_created ? ticketTimeOf(e) : '')
@@ -40,7 +37,10 @@ const eventTimeOf = e => (e.menu_created ? ticketTimeOf(e) : '')
 export default function UpcomingEvents({ refreshKey }) {
   const navigate = useNavigate()
   const openEditById = useBookingsStore(s => s.openEditById)
+  const isAdmin = useAuthStore(s => s.role) === 'admin'
   const [events, setEvents] = useState([])
+  // Okno SMS (admin — brána BulkGate); ostatní majú SMS appku mobilu
+  const [sms, setSms] = useState(null)
 
   useEffect(() => {
     const today = new Date()
@@ -81,6 +81,8 @@ export default function UpcomingEvents({ refreshKey }) {
             const color     = e.is_vo ? VO_COLOR : (STRIPE[e.hall] ?? '#4cbfb3')
             const typeLabel = e.is_vo ? '' : (EVENT_LABEL[e.event_type] ?? e.event_type ?? '')
             const phone     = e.customer_phone?.replace(/\s+/g, '')
+            const hallLabel = HALL_LABEL[e.hall] ?? e.hall
+            const smsText   = contactSmsText({ hallLabel, typeLabel, dateISO: e.date })
             return (
               <li key={e.id}
                   onClick={() => openEditById(e.id)}
@@ -125,17 +127,34 @@ export default function UpcomingEvents({ refreshKey }) {
                       >
                         <IconPhone size={16} />
                       </a>
-                      <a
-                        href={smsHref(phone, typeLabel, e.date, HALL_LABEL[e.hall] ?? e.hall)}
-                        onClick={ev => ev.stopPropagation()}
-                        title={`SMS na ${e.customer_phone}`}
-                        aria-label="Poslať SMS"
-                        className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
-                                   justify-center text-[#3a5160] hover:bg-[#eef2fa] hover:text-[#4a6bb8]
-                                   transition-colors"
-                      >
-                        <IconMessage size={16} />
-                      </a>
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          onClick={ev => {
+                            ev.stopPropagation()
+                            setSms({ phone, text: smsText, bookingId: e.id, customerName: e.customer_name })
+                          }}
+                          title={`SMS na ${e.customer_phone}`}
+                          aria-label="Poslať SMS"
+                          className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
+                                     justify-center text-[#3a5160] hover:bg-[#eef2fa] hover:text-[#4a6bb8]
+                                     transition-colors"
+                        >
+                          <IconMessage size={16} />
+                        </button>
+                      ) : (
+                        <a
+                          href={smsHref(phone, smsText)}
+                          onClick={ev => ev.stopPropagation()}
+                          title={`SMS na ${e.customer_phone}`}
+                          aria-label="Poslať SMS"
+                          className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
+                                     justify-center text-[#3a5160] hover:bg-[#eef2fa] hover:text-[#4a6bb8]
+                                     transition-colors"
+                        >
+                          <IconMessage size={16} />
+                        </a>
+                      )}
                     </>
                   )}
                   <button
@@ -155,6 +174,18 @@ export default function UpcomingEvents({ refreshKey }) {
             )
           })}
         </ul>
+      )}
+
+      {sms && (
+        <SmsDialog
+          title="Poslať SMS"
+          phone={sms.phone}
+          text={sms.text}
+          bookingId={sms.bookingId}
+          customerName={sms.customerName}
+          kind="contact"
+          onClose={() => setSms(null)}
+        />
       )}
     </div>
   )
