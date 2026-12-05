@@ -43,7 +43,7 @@ export function paidDepositsOf(payments) {
 }
 
 // Riadky hostí: kľúč v settlement.counts, názov, počet z menu (riadok bookings)
-// a podiel jednotkovej ceny (1 plná, 0,7 deti, 0 bez jedla). Špeciály sú
+// a podiel jednotkovej ceny (1 plná, 0,7 deti). Špeciály sú
 // zarátané v dospelých. optional = riadok sa ukáže, len keď má počet.
 const GUEST_ROWS = [
   { key: 'adults',       label: 'Dospelí',           factor: 1,
@@ -54,10 +54,7 @@ const GUEST_ROWS = [
     fromMenu: b => (menuGuestsMode(b) === 'raut' ? Number(b.raut_extra) || 0 : 0) },
   { key: 'kidsMeal',     label: 'Deti s jedlom',     factor: KIDS_PRICE_FACTOR,
     fromMenu: b => Number(b.guests_kids_meal) || 0 },
-  { key: 'kidsNoMeal',   label: 'Deti bez jedla',    factor: 0,
-    fromMenu: b => Number(b.guests_kids_no_meal) || 0 },
-  { key: 'adultsNoMeal', label: 'Dospelí bez jedla', factor: 0,
-    fromMenu: b => Number(b.guests_adults_no_meal) || 0 },
+  // Deti bez jedla a Dospelí bez jedla sa do vyúčtovania nedávajú (user 5. 12. 2026)
 ]
 
 // Raut v kg: jeden riadok; počet = Očakávaných hostí (pred akciou ho trigger

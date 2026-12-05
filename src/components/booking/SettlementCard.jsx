@@ -187,7 +187,7 @@ export default function SettlementCard({ booking, menu, onPatch }) {
       <div className="px-4 pb-4">
         {/* Hostia × jednotková cena */}
         {st.guests.map(g => {
-          // plnú cenu (dospelí, raut) zadáva admin, deti a bez jedla sú odvodené
+          // plnú cenu (dospelí, raut) zadáva admin, cena detí je odvodená
           const paying = g.factor === 1
           return (
             <Row
