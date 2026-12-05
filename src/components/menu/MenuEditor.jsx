@@ -90,10 +90,13 @@ const X_BTN = `w-8 h-8 shrink-0 rounded-lg bg-[#cc8e8e] flex items-center justif
 // showIngredients: true = pod Sumárom pre kuchyňu karta Kalkulácia surovín tohto
 //   menu (detail rezervácie; VO nie — suroviny a receptúry sú naše)
 // showKitchen: false = bez karty Sumár pre kuchyňu (množstvá a tlač) — zákazník
+// onMenuChange({ categories, selections }): aktuálny katalóg kategórií a výbery
+//   pre rodiča (detail rezervácie — studená kuchyňa vo Vyúčtovaní); hlási sa
+//   po načítaní a po každej zmene výberu, null keď editor zmizne
 export default function MenuEditor({
   table, ownerColumn, ownerId, editable, extraBeforeBlock, aboveBlock, hiddenBlocks, summary,
   customerPrintTarget, printMode = 'all', customerPrintTitle, lockedQtyBlocks, canAddCatalog = true,
-  canAddCustom = false, showIngredients = false, showKitchen = true,
+  canAddCustom = false, showIngredients = false, showKitchen = true, onMenuChange,
 }) {
   const [categories, setCategories] = useState([])
   const [items, setItems]           = useState([])   // aktívne položky katalógu
@@ -135,6 +138,12 @@ export default function MenuEditor({
   }
 
   useEffect(() => { loadAll() }, [table, ownerColumn, ownerId])
+
+  // Výber a katalóg pre rodiča (onMenuChange) — aj optimistické zmeny množstva
+  useEffect(() => {
+    if (!loading) onMenuChange?.({ categories, selections })
+  }, [loading, categories, selections]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onMenuChange?.(null), []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pri otvorení/zatvorení výberu vyčisti rozpísaný názov novej položky
   // a vráť okno na výber

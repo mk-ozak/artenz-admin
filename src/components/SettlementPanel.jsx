@@ -3,8 +3,8 @@ import { supabase } from '../lib/supabase'
 import Segmented from './Segmented'
 import { SETTLEMENT_DOCUMENTS, SETTLEMENT_METHODS } from '../lib/settlement'
 
-// Panel vyúčtovania pre minulú rezerváciu — vždy editovateľný (aj keď je už
-// vyúčtovaná). Sám si načíta a ukladá hodnoty; zmeny sa cez Supabase real-time
+// Panel „Doklad a platba" (vyúčtovanie) od dňa akcie — vždy editovateľný (aj
+// keď je už vyúčtovaná). Sám si načíta a ukladá hodnoty; zmeny sa cez Supabase real-time
 // prejavia v diári (prefarbenie/zošednutie). „Je vyúčtované?" = doklad != null.
 export default function SettlementPanel({ bookingId }) {
   const [doc, setDoc]       = useState(null)
@@ -35,7 +35,7 @@ export default function SettlementPanel({ bookingId }) {
   return (
     <div className="rounded-card bg-white border border-[#e0e8ec] overflow-hidden">
       <p className="text-[10px] text-[#8aaabb] tracking-widest uppercase px-4 pt-3 pb-1">
-        Vyúčtovanie
+        Doklad a platba
       </p>
       <div className="px-4 pb-4 space-y-3">
         <div className="flex gap-3">

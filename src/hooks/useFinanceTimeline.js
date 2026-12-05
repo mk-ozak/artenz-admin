@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { toISO } from '../utils/diaryWeeks'
+import { paidDepositsOf } from '../lib/settlement'
 
 // Farba podľa sály — zhodné s „Najbližšie akcie" a diárom
 export const HALL_COLOR = {
@@ -15,13 +16,6 @@ const HALL_ORDER = Object.fromEntries(Object.keys(HALL_COLOR).map((k, i) => [k, 
 
 const MONTHS_NOM = ['Január', 'Február', 'Marec', 'Apríl', 'Máj', 'Jún',
                     'Júl', 'August', 'September', 'Október', 'November', 'December']
-
-// Suma zaplatených záloh rezervácie — len položky, ktoré majú dátum aj sumu
-function paidDeposit(deposit_payments) {
-  return (Array.isArray(deposit_payments) ? deposit_payments : [])
-    .filter(p => p && p.date && Number(p.amount) > 0)
-    .reduce((s, p) => s + Number(p.amount), 0)
-}
 
 // Očakávaná tržba akcie = očakávaní hostia × cena na osobu.
 // Čistá tržba = tržba − zaplatené zálohy.
@@ -58,7 +52,7 @@ export function useFinanceTimeline(mode = 'future') {
           const guests  = Number(b.expected_guests) || 0
           const price   = Number(b.estimated_price) || 0
           const revenue = guests * price
-          const deposit = paidDeposit(b.deposit_payments)
+          const deposit = paidDepositsOf(b.deposit_payments)
           return {
             id: b.id,
             date: b.date,

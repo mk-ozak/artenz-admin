@@ -57,9 +57,10 @@ const computedInputCls = `w-full border border-field-locked-border rounded-lg px
 // customer: menu si vyberá zákazník (stránka Moja rezervácia) — len jedlá
 //   z ponuky, počty hostí, strava, čas a poznámky; bez akcií v hlavičke,
 //   bez množstiev rautu (kilá, gramáž, navyše/menej) a bez sumáru pre kuchyňu
+// onMenuChange: výbery menu pre rodiča (viď MenuEditor) — Vyúčtovanie v detaile
 export default function BookingMenu({
   bookingId, editable, printSubtitle = '', ticketInfo, customerPrintTarget, vo = false, drinks = true,
-  customer = false, onGuestsChange,
+  customer = false, onGuestsChange, onMenuChange,
 }) {
   // Po hromadnej zmene (šablóna / reset) editor remountneme — načíta sa nanovo
   const [refreshKey, setRefreshKey] = useState(0)
@@ -709,6 +710,7 @@ export default function BookingMenu({
           canAddCustom={vo}
           showIngredients={!vo && !customer}
           showKitchen={!customer}
+          onMenuChange={onMenuChange}
         />
       )}
 

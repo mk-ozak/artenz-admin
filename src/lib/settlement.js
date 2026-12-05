@@ -1,6 +1,8 @@
 // Vyúčtovanie — kľúč/label v rovnakom štýle ako stav rezervácie.
 // Uložená hodnota = kľúč (settlement_document / settlement_method).
 
+import { menuGuestsMode } from './menuSummary'
+
 export const SETTLEMENT_DOCUMENTS = [
   { value: 'kasa',    label: 'Kasa' },
   { value: 'faktura', label: 'Faktúra' },
@@ -16,3 +18,114 @@ export const SETTLEMENT_DOCUMENT_LABEL =
   Object.fromEntries(SETTLEMENT_DOCUMENTS.map(o => [o.value, o.label]))
 export const SETTLEMENT_METHOD_LABEL =
   Object.fromEntries(SETTLEMENT_METHODS.map(o => [o.value, o.label]))
+
+// ── Výpočet vyúčtovania akcie (blok „Vyúčtovanie" v detaile) ──────────────
+// Jediné miesto výpočtu — obrazovka aj (neskôr) Financie berú sumy odtiaľto.
+
+// Dieťa s jedlom platí 0,7 ceny dospelého — rovnaké číslo ako v triggeri
+// Očakávaných hostí (bookings_zz_expected_guests, migrácia
+// 20261114000001_expected_guests_from_menu); menia sa spolu
+export const KIDS_PRICE_FACTOR = 0.7
+
+// Na centy (aby 0,1 + 0,2 nevyšlo 0,30000000000000004)
+const round2 = v => Math.round(v * 100) / 100
+
+// Suma € na zobrazenie: celé bez desatinných miest, inak na 2 („17,50 €")
+const nf = new Intl.NumberFormat('sk-SK', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+const nfCents = new Intl.NumberFormat('sk-SK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+export const eurText = v => `${Number.isInteger(round2(v)) ? nf.format(round2(v)) : nfCents.format(v)} €`
+
+// Suma zaplatených záloh — len platby, ktoré majú dátum aj kladnú sumu
+export function paidDepositsOf(payments) {
+  return (Array.isArray(payments) ? payments : [])
+    .filter(p => p && p.date && Number(p.amount) > 0)
+    .reduce((s, p) => s + Number(p.amount), 0)
+}
+
+// Riadky hostí: kľúč v settlement.counts, názov, počet z menu (riadok bookings)
+// a podiel jednotkovej ceny (1 plná, 0,7 deti, 0 bez jedla). Špeciály sú
+// zarátané v dospelých. optional = riadok sa ukáže, len keď má počet.
+const GUEST_ROWS = [
+  { key: 'adults',       label: 'Dospelí',           factor: 1,
+    fromMenu: b => (Number(b.guests_adults) || 0) + (Number(b.guests_specials) || 0) },
+  // Len raut: osoby navyše/menej (pri cateringu sa sem často píše celý počet
+  // osôb) — Očakávaných hostí ich ráta tiež, preto platia plnú cenu
+  { key: 'rautExtra',    label: 'Raut navyše/menej', factor: 1, optional: true,
+    fromMenu: b => (menuGuestsMode(b) === 'raut' ? Number(b.raut_extra) || 0 : 0) },
+  { key: 'kidsMeal',     label: 'Deti s jedlom',     factor: KIDS_PRICE_FACTOR,
+    fromMenu: b => Number(b.guests_kids_meal) || 0 },
+  { key: 'kidsNoMeal',   label: 'Deti bez jedla',    factor: 0,
+    fromMenu: b => Number(b.guests_kids_no_meal) || 0 },
+  { key: 'adultsNoMeal', label: 'Dospelí bez jedla', factor: 0,
+    fromMenu: b => Number(b.guests_adults_no_meal) || 0 },
+]
+
+// Raut v kg: jeden riadok; počet = Očakávaných hostí (pred akciou ho trigger
+// drží na 1 = cena za celok, staršie akcie ho mohli mať doladený ručne)
+const KG_ROW = { key: 'kg', label: 'Raut v kg', factor: 1,
+  fromMenu: b => Number(b.expected_guests) || 1 }
+
+// Počet hostí, s ktorým počíta menu (pred prepisom vo vyúčtovaní).
+// Bez vytvoreného menu: dospelí = Očakávaných hostí (zadané ručne), ostatní 0.
+function menuCountOf(row, booking) {
+  if (!booking.menu_created) return row.key === 'adults' ? (Number(booking.expected_guests) || 0) : 0
+  return row.fromMenu(booking)
+}
+
+// Vyúčtovanie akcie.
+//   booking — riadok bookings (počty hostí, estimated_price, zálohy, settlement)
+//   cold    — položky studenej kuchyne z menu: [{ id, label, qty, unit }]
+// Vracia riadky na zobrazenie a súčty:
+//   price      jednotková cena (Cena na osobu), null = nezadaná
+//   byKg       raut v kg — namiesto hostí jeden riadok (počet = Očakávaných hostí)
+//   guests     [{ key, label, factor, menuCount, count, overridden, unitPrice, sum }]
+//   cold       [{ id, label, qty, unit, unitPrice, sum }]  (unitPrice null = nezadaná)
+//   overhead   réžia € (null = nezadaná), extras [{ label, amount }]
+//   total, payments, paid, remaining (záporné = preplatok), missingPrice
+export function settlementOf(booking, cold = []) {
+  const s      = booking?.settlement && typeof booking.settlement === 'object' ? booking.settlement : {}
+  const counts = s.counts ?? {}
+  const price  = booking?.estimated_price != null && booking.estimated_price !== ''
+    ? Number(booking.estimated_price) : null
+  const p      = price ?? 0
+  const byKg   = menuGuestsMode(booking) === 'kg'
+
+  const guests = (byKg ? [KG_ROW] : GUEST_ROWS)
+    .map(row => {
+      const menuCount  = menuCountOf(row, booking)
+      const override   = counts[row.key]
+      const overridden = override != null && override !== '' && Number(override) !== menuCount
+      const count      = overridden ? Number(override) : menuCount
+      const unitPrice  = round2(p * row.factor)
+      return { key: row.key, label: row.label, factor: row.factor, menuCount, count, overridden,
+               unitPrice, sum: round2(count * unitPrice), optional: !!row.optional }
+    })
+    .filter(g => !g.optional || g.count !== 0 || g.menuCount !== 0)
+
+  const coldPrices = s.cold ?? {}
+  const coldRows = cold.map(c => {
+    const raw = coldPrices[c.id]
+    const unitPrice = raw != null && raw !== '' ? Number(raw) : null
+    return { ...c, unitPrice, sum: round2((Number(c.qty) || 0) * (unitPrice ?? 0)) }
+  })
+
+  const overhead = s.overhead != null && s.overhead !== '' ? Number(s.overhead) : null
+  const extras   = (Array.isArray(s.extras) ? s.extras : [])
+    .filter(e => e && String(e.label ?? '').trim() !== '' && Number.isFinite(Number(e.amount)))
+
+  const total = round2(
+    guests.reduce((t, g) => t + g.sum, 0)
+    + coldRows.reduce((t, c) => t + c.sum, 0)
+    + (overhead ?? 0)
+    + extras.reduce((t, e) => t + Number(e.amount), 0)
+  )
+  const payments = Array.isArray(booking?.deposit_payments) ? booking.deposit_payments : []
+  const paid     = paidDepositsOf(payments)
+
+  return {
+    price, byKg, guests, cold: coldRows, overhead, extras,
+    total, payments, paid,
+    remaining: round2(total - paid),
+    missingPrice: !(price > 0),
+  }
+}

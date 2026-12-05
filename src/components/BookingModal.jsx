@@ -657,13 +657,13 @@ export default function BookingModal() {
           </div>
 
           {isPastBooking && (
-            <>
-              <p className="text-xs text-gray-500 bg-gray-50 border border-gray-200 px-3 py-2 rounded-lg">
-                Rezervácia sa už uskutočnila — meniť sa dá už len Očakávaných hostí a Cena na osobu.
-              </p>
-              {/* Panel vyúčtovania — vždy editovateľný (mimo zamknutých polí) */}
-              {isAdmin && <SettlementPanel bookingId={modalState.booking.id} />}
-            </>
+            <p className="text-xs text-gray-500 bg-gray-50 border border-gray-200 px-3 py-2 rounded-lg">
+              Rezervácia sa už uskutočnila — meniť sa dá už len Očakávaných hostí a Cena na osobu.
+            </p>
+          )}
+          {/* Panel vyúčtovania — od dňa akcie, vždy editovateľný (mimo zamknutých polí) */}
+          {isEdit && isAdmin && form.date <= toISO(new Date()) && (
+            <SettlementPanel bookingId={modalState.booking.id} />
           )}
 
           {error && (

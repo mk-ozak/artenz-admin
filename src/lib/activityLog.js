@@ -56,6 +56,7 @@ export const FIELD_LABEL = {
   deposit_payments: 'Zaplatené zálohy',
   settlement_document: 'Vyúčtovanie – doklad',
   settlement_method:   'Vyúčtovanie – spôsob',
+  settlement:          'Vyúčtovanie',
   // decoration = všeobecné poznámky z formulára; notes = požiadavky ku strave (Menu)
   decoration:      'Poznámky',
   notes:           'Požiadavky ku strave',
@@ -81,6 +82,23 @@ export const FIELD_LABEL = {
   vo_status:       'Stav objednávky',
 }
 
+// Vyúčtovanie (bookings.settlement) → krátky text do histórie
+const COUNT_LABEL = {
+  adults: 'dospelí', kidsMeal: 'deti s jedlom', kidsNoMeal: 'deti bez jedla', adultsNoMeal: 'dospelí bez jedla',
+  rautExtra: 'raut navyše/menej', kg: 'raut v kg',
+}
+function settlementText(v) {
+  if (!v || typeof v !== 'object') return '—'
+  const parts = []
+  const counts = Object.entries(v.counts ?? {})
+  if (counts.length) parts.push('počty: ' + counts.map(([k, n]) => `${COUNT_LABEL[k] ?? k} ${n}`).join(', '))
+  const cold = Object.values(v.cold ?? {})
+  if (cold.length) parts.push(`studená kuchyňa: ${cold.length} ${cold.length === 1 ? 'cena' : cold.length < 5 ? 'ceny' : 'cien'}`)
+  if (v.overhead != null) parts.push(`réžia ${v.overhead} €`)
+  for (const e of Array.isArray(v.extras) ? v.extras : []) parts.push(`${e.label} ${e.amount} €`)
+  return parts.length ? parts.join(', ') : '—'
+}
+
 export function formatValue(field, value) {
   if (value === null || value === undefined || value === '') return '—'
   if (typeof value === 'boolean') return value ? 'áno' : 'nie'
@@ -91,6 +109,7 @@ export function formatValue(field, value) {
   if (field === 'settlement_document') return SETTLEMENT_DOCUMENT_LABEL[value] ?? value
   if (field === 'settlement_method')   return SETTLEMENT_METHOD_LABEL[value] ?? value
   if (field === 'start_time' || field === 'main_time' || field === 'raut_time') return String(value).slice(0, 5)
+  if (field === 'settlement') return settlementText(value)
   if (field === 'deposit_payments') {
     const arr = Array.isArray(value) ? value : []
     return arr.length

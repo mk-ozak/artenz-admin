@@ -12,6 +12,7 @@ import BottomNav from '../components/layout/BottomNav'
 import BookingModal from '../components/BookingModal'
 import BookingMenu from '../components/booking/BookingMenu'
 import SettlementPanel from '../components/SettlementPanel'
+import SettlementCard from '../components/booking/SettlementCard'
 import BookingHistory from '../components/booking/BookingHistory'
 import { hallShortOf } from '../utils/kitchenTicket'
 import { drinksOnOf, menuGuestsMode } from '../lib/menuSummary'
@@ -89,6 +90,8 @@ export default function BookingDetail() {
   const [copied, setCopied]             = useState('')    // 'link' | 'password'
   // Miesto na spodku pre blok „Zhrnutie pre zákazníka" (vykresľuje ho menu)
   const [customerPrintSlot, setCustomerPrintSlot] = useState(null)
+  // Výbery menu a katalóg kategórií z editora menu — studená kuchyňa vo Vyúčtovaní
+  const [menuData, setMenuData] = useState(null)
   const revokeTimer = useRef(null)
   const prevModal   = useRef(modalState)
 
@@ -128,10 +131,12 @@ export default function BookingDetail() {
 
   // Po zmene v menu (počty, prepínače blokov, vytvorenie): Očakávaných hostí
   // prepočítala databáza → načítaj novú hodnotu (a režim menu pre modál „Upraviť")
+  // + počty hostí pre Vyúčtovanie
   function refreshGuests() {
     supabase
       .from('bookings')
-      .select('expected_guests, menu_created, main_enabled, raut_enabled, raut_by_kg')
+      .select('expected_guests, menu_created, main_enabled, raut_enabled, raut_by_kg, ' +
+        'guests_adults, guests_adults_no_meal, guests_specials, guests_kids_meal, guests_kids_no_meal')
       .eq('id', id)
       .single()
       .then(({ data }) => {
@@ -162,6 +167,18 @@ export default function BookingDetail() {
     if (prevModal.current !== null && modalState === null) loadBooking()
     prevModal.current = modalState
   }, [modalState]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Zmena z bloku Vyúčtovanie (už uložená) → stav detailu; Cena na osobu
+  // aj do hornej karty
+  function patchBooking(patch) {
+    setBooking(b => b && ({ ...b, ...patch }))
+    if ('estimated_price' in patch) {
+      setForm(f => f && ({
+        ...f,
+        estimatedPrice: patch.estimated_price != null ? Number(patch.estimated_price) : '',
+      }))
+    }
+  }
 
   // Otvorí modál „Editovať rezerváciu" (rovnaký ako z diára) s aktuálnymi údajmi.
   // Počty hostí a požiadavky ku strave vlastní sekcia Menu (auto-uloženie),
@@ -258,6 +275,8 @@ export default function BookingDetail() {
   // Lokálny dátum (toISO), nie UTC — inak by sa okolo polnoci posúvala hranica.
   const isPastBooking = !!booking && booking.date < toISO(new Date())
   const editable      = isAdmin && !isPastBooking
+  // Doklad a Spôsob platby (panel vyúčtovania) sa vypĺňajú už v deň akcie
+  const canSettle     = !!booking && booking.date <= toISO(new Date())
   // Očakávaných hostí z menu vyšiel prázdny/nulový → načerveno (do dňa akcie)
   const guestsAlert   = !!booking && !!form && !isPastBooking && !!menuGuestsMode(booking)
     && !(Number(form.expectedGuests) > 0)
@@ -418,14 +437,18 @@ export default function BookingDetail() {
             </div>
 
             {isPastBooking && (
-              <>
-                <p className="text-xs text-gray-500 bg-gray-50 border border-gray-200 px-3 py-2 rounded-lg">
-                  Rezervácia sa už uskutočnila — nedá sa upravovať ani vymazať.
-                </p>
-                {/* Panel vyúčtovania — vždy editovateľný */}
-                {isAdmin && <SettlementPanel bookingId={id} />}
-              </>
+              <p className="text-xs text-gray-500 bg-gray-50 border border-gray-200 px-3 py-2 rounded-lg">
+                Rezervácia sa už uskutočnila — nedá sa upravovať ani vymazať.
+              </p>
             )}
+
+            {/* Vyúčtovanie — rozpis účtu podľa menu, zálohy, doplatok (nie VO) */}
+            {isAdmin && !isVo && (
+              <SettlementCard booking={booking} menu={menuData} onPatch={patchBooking} />
+            )}
+
+            {/* Doklad a spôsob platby — od dňa akcie, vždy editovateľné */}
+            {isAdmin && canSettle && <SettlementPanel bookingId={id} />}
 
             {/* Menu — počty hostí, požiadavky ku strave a jedálny lístok;
                 všetko sa ukladá samo */}
@@ -446,6 +469,7 @@ export default function BookingDetail() {
               customerPrintTarget={customerPrintSlot}
               drinks={drinksOnOf(booking)}
               onGuestsChange={refreshGuests}
+              onMenuChange={setMenuData}
             />
 
             {/* Prístup zákazníka – len admin (objednávka VO ho nemá — VO má vlastné prihlásenie) */}
