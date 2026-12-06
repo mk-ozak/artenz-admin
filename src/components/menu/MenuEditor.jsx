@@ -20,6 +20,7 @@ import TicketPreview from './TicketPreview'
 import ItemPriceDialog from './ItemPriceDialog'
 import MenuSettings from '../settings/MenuSettings'
 import IngredientCalcCard from './IngredientCalcCard'
+import Segmented from '../Segmented'
 
 const esc = s => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -92,13 +93,17 @@ const X_BTN = `w-8 h-8 shrink-0 rounded-lg bg-[#cc8e8e] flex items-center justif
 // showIngredients: true = pod Sumárom pre kuchyňu karta Kalkulácia surovín tohto
 //   menu (detail rezervácie; VO nie — suroviny a receptúry sú naše)
 // showKitchen: false = bez karty Sumár pre kuchyňu (množstvá a tlač) — zákazník
-// onMenuChange({ categories, selections }): aktuálny katalóg kategórií a výbery
-//   pre rodiča (detail rezervácie — studená kuchyňa vo Vyúčtovaní); hlási sa
-//   po načítaní a po každej zmene výberu, null keď editor zmizne
+// onMenuChange({ categories, selections, incomplete }): aktuálny katalóg kategórií,
+//   výbery a počet nedokončených položiek pre rodiča (detail rezervácie — studená
+//   kuchyňa vo Vyúčtovaní, zhrnutie v lište Menu); hlási sa po načítaní a po
+//   každej zmene výberu, null keď editor zmizne
+// reportsTarget: DOM uzol bloku Prehľady v detaile rezervácie — Sumár pre kuchyňu,
+//   Kalkulácia surovín a Zhrnutie pre zákazníka sa vykreslia tam pod prepínačom
+//   kariet (namiesto pod menu a do customerPrintTarget)
 export default function MenuEditor({
   table, ownerColumn, ownerId, editable, extraBeforeBlock, aboveBlock, hiddenBlocks, summary,
   customerPrintTarget, printMode = 'all', customerPrintTitle, lockedQtyBlocks, canAddCatalog = true,
-  canAddCustom = false, showIngredients = false, showKitchen = true, onMenuChange,
+  canAddCustom = false, showIngredients = false, showKitchen = true, onMenuChange, reportsTarget,
 }) {
   const [categories, setCategories] = useState([])
   const [items, setItems]           = useState([])   // aktívne položky katalógu
@@ -118,6 +123,8 @@ export default function MenuEditor({
   const [ticketPreview, setTicketPreview] = useState(null)
   // Nová položka studenej kuchyne čaká na cenu — okno ItemPriceDialog { cat, name }
   const [pricePrompt, setPricePrompt] = useState(null)
+  // Karta v bloku Prehľady (reportsTarget): 'kitchen' | 'ingredients' | 'customer'
+  const [reportTab, setReportTab] = useState('kitchen')
 
   // Katalóg a výbery tohto menu (aj po návrate z nastavení kategórie —
   // názvy, varianty a porcie sa mohli zmeniť)
@@ -145,7 +152,7 @@ export default function MenuEditor({
 
   // Výber a katalóg pre rodiča (onMenuChange) — aj optimistické zmeny množstva
   useEffect(() => {
-    if (!loading) onMenuChange?.({ categories, selections })
+    if (!loading) onMenuChange?.({ categories, selections, incomplete: incomplete.length })
   }, [loading, categories, selections]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onMenuChange?.(null), []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -710,6 +717,94 @@ export default function MenuEditor({
     )
   }
 
+  // ── Prehľady: Sumár pre kuchyňu, Kalkulácia surovín, Zhrnutie pre zákazníka ──
+  // V detaile rezervácie (reportsTarget) sú v bloku Prehľady pod prepínačom
+  // kariet a bez vlastných nadpisov; inde pod menu ako doteraz.
+  const inTabs = !!reportsTarget
+
+  // Sumár pre kuchyňu — sekcie + stĺpce jednotkové/množstvo
+  const kitchenCard = showKitchen && summary?.calc && hasAnySelection && (
+    <div className="rounded-card border border-[#e0e8ec] overflow-hidden bg-white">
+      {!inTabs && (
+      <div className="px-4 py-2 bg-[#8fa6b2]">
+        <p className="text-[10px] font-bold uppercase tracking-[.16em] text-white">
+          Sumár pre kuchyňu
+        </p>
+      </div>
+      )}
+      {/* Tlač: do kuchyne (s množstvami) a zhrnutie pre zákazníka (bez nich) */}
+      {printMode !== 'summary-a4' && (
+      <div className="px-4 py-2 bg-[#f4f7f9] border-b border-[#e0e8ec] flex flex-col gap-1.5">
+        {summary.ticket && printRow('Tlač do kuchyne', [
+          { icon: IconPrinter, text: 'LUNA A5', title: 'Tlač na A4 na výšku — strana A5 na šírku v hornej polovici', onClick: printKitchenA5, accent: true },
+          { icon: IconPhoto, text: 'BOLD PNG', title: 'Obrázok A5 — dlhé menu v jednom obrázku', onClick: downloadKitchenPng },
+          { icon: IconReceipt, text: 'TERMO', title: 'Termotlačiareň LUNA (RawBT)', onClick: () => openThermal('kitchen') },
+          // Štítky na plechy — len keď je v raute niečo vybraté
+          ...(buildRautLabels({ sections: summarySections, selsByCat, summary }).labels.length
+            ? [{ icon: IconTag, text: 'RAUT', title: 'Štítky na plechy rautu (termotlačiareň)', onClick: () => openThermal('raut') }]
+            : []),
+        ])}
+      </div>
+      )}
+      <div className="px-4 py-2.5 space-y-3">
+        {/* Raut + Prílohy pre raut vedľa seba od tabletu; na mobile pod sebou (celé názvy) */}
+        {buildRows(summarySections).map((row, i) =>
+          row.length === 2 ? (
+            <div key={`r${i}`} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+              <div>{renderCalcSectionInner(row[0])}</div>
+              <div>{renderCalcSectionInner(row[1])}</div>
+            </div>
+          ) : (
+            <div key={row[0].block}>{renderCalcSectionInner(row[0])}</div>
+          )
+        )}
+      </div>
+    </div>
+  )
+
+  // Kalkulácia surovín tohto menu — množstvá jedál × receptúry
+  const ingredientsCard = showIngredients && summary?.calc && summary.ticket && hasAnySelection && (
+    <IngredientCalcCard
+      ticket={buildKitchenTicket({ sections: summarySections, selsByCat, summary })}
+      reloadKey={recipesKey}
+      hideTitle={inTabs}
+    />
+  )
+
+  // Zhrnutie pre zákazníka (bez množstiev) — tlač TERMO / A4
+  const customerCard = summary?.calc && hasAnySelection && (
+    <div className="rounded-card bg-white border border-[#e0e8ec] overflow-hidden">
+      {!inTabs && (
+        <p className="text-[10px] text-[#8aaabb] tracking-widest uppercase px-4 pt-3 pb-1">
+          {customerPrintTitle ?? 'Zhrnutie pre zákazníka'}
+        </p>
+      )}
+      <div className={`px-4 pb-4 flex flex-wrap items-center justify-between gap-2 ${inTabs ? 'pt-4' : ''}`}>
+        <p className="text-sm text-gray-500">Menu bez množstiev pre kuchyňu.</p>
+        {printButtons([
+          ...(summary.ticket && printMode !== 'summary-a4'
+            ? [{ icon: IconReceipt, text: 'TERMO PRINT', title: 'Termotlačiareň LUNA (RawBT)', onClick: () => openThermal('summary') }]
+            : []),
+          { icon: IconPrinter, text: 'A4', title: 'Tlač na A4', onClick: printSummary },
+        ])}
+      </div>
+      {!inTabs && error && (
+        <p className="mx-4 mb-3 text-sm text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+
+  // Karty bloku Prehľady (len existujúce); zvolená karta zmizla → prvá
+  const reportTabs = [
+    // krátke názvy — tri karty sa musia zmestiť na mobil (393 px)
+    kitchenCard     && { value: 'kitchen',     label: 'Pre kuchyňu', node: kitchenCard },
+    ingredientsCard && { value: 'ingredients', label: 'Suroviny',    node: ingredientsCard },
+    customerCard    && { value: 'customer',    label: customerPrintTitle ?? 'Pre zákazníka', node: customerCard },
+  ].filter(Boolean)
+  const activeReport = reportTabs.some(t => t.value === reportTab) ? reportTab : reportTabs[0]?.value
+
   return (
     <>
       {loading && (
@@ -854,51 +949,10 @@ export default function MenuEditor({
             </div>
           )}
 
-          {/* Sumár pre kuchyňu — sekcie + stĺpce jednotkové/množstvo */}
-          {showKitchen && summary?.calc && hasAnySelection && (
-            <div className="rounded-card border border-[#e0e8ec] overflow-hidden bg-white">
-              <div className="px-4 py-2 bg-[#8fa6b2]">
-                <p className="text-[10px] font-bold uppercase tracking-[.16em] text-white">
-                  Sumár pre kuchyňu
-                </p>
-              </div>
-              {/* Tlač: do kuchyne (s množstvami) a zhrnutie pre zákazníka (bez nich) */}
-              {printMode !== 'summary-a4' && (
-              <div className="px-4 py-2 bg-[#f4f7f9] border-b border-[#e0e8ec] flex flex-col gap-1.5">
-                {summary.ticket && printRow('Tlač do kuchyne', [
-                  { icon: IconPrinter, text: 'LUNA A5', title: 'Tlač na A4 na výšku — strana A5 na šírku v hornej polovici', onClick: printKitchenA5, accent: true },
-                  { icon: IconPhoto, text: 'BOLD PNG', title: 'Obrázok A5 — dlhé menu v jednom obrázku', onClick: downloadKitchenPng },
-                  { icon: IconReceipt, text: 'TERMO', title: 'Termotlačiareň LUNA (RawBT)', onClick: () => openThermal('kitchen') },
-                  // Štítky na plechy — len keď je v raute niečo vybraté
-                  ...(buildRautLabels({ sections: summarySections, selsByCat, summary }).labels.length
-                    ? [{ icon: IconTag, text: 'RAUT', title: 'Štítky na plechy rautu (termotlačiareň)', onClick: () => openThermal('raut') }]
-                    : []),
-                ])}
-              </div>
-              )}
-              <div className="px-4 py-2.5 space-y-3">
-                {/* Raut + Prílohy pre raut vedľa seba od tabletu; na mobile pod sebou (celé názvy) */}
-                {buildRows(summarySections).map((row, i) =>
-                  row.length === 2 ? (
-                    <div key={`r${i}`} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                      <div>{renderCalcSectionInner(row[0])}</div>
-                      <div>{renderCalcSectionInner(row[1])}</div>
-                    </div>
-                  ) : (
-                    <div key={row[0].block}>{renderCalcSectionInner(row[0])}</div>
-                  )
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Kalkulácia surovín tohto menu — množstvá jedál × receptúry */}
-          {showIngredients && summary?.calc && summary.ticket && hasAnySelection && (
-            <IngredientCalcCard
-              ticket={buildKitchenTicket({ sections: summarySections, selsByCat, summary })}
-              reloadKey={recipesKey}
-            />
-          )}
+          {/* Sumár pre kuchyňu a Kalkulácia surovín — pod menu, ak ich detail
+              rezervácie nedáva do bloku Prehľady */}
+          {!reportsTarget && kitchenCard}
+          {!reportsTarget && ingredientsCard}
         </div>
       )}
 
@@ -908,33 +962,38 @@ export default function MenuEditor({
         </p>
       )}
 
-      {/* Zhrnutie pre zákazníka — samostatný blok na spodku detailu rezervácie */}
-      {customerPrintTarget && summary?.calc && hasAnySelection && createPortal(
-        <div className="rounded-card bg-white border border-[#e0e8ec] overflow-hidden">
-          <p className="text-[10px] text-[#8aaabb] tracking-widest uppercase px-4 pt-3 pb-1">
-            {customerPrintTitle ?? 'Zhrnutie pre zákazníka'}
-          </p>
-          <div className="px-4 pb-4 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-gray-500">Menu bez množstiev pre kuchyňu.</p>
-            {printButtons([
-              ...(summary.ticket && printMode !== 'summary-a4'
-                ? [{ icon: IconReceipt, text: 'TERMO PRINT', title: 'Termotlačiareň LUNA (RawBT)', onClick: () => openThermal('summary') }]
-                : []),
-              { icon: IconPrinter, text: 'A4', title: 'Tlač na A4', onClick: printSummary },
-            ])}
-          </div>
+      {/* Zhrnutie pre zákazníka — samostatný blok na spodku stránky (VO) */}
+      {customerPrintTarget && !reportsTarget && customerCard && createPortal(customerCard, customerPrintTarget)}
+
+      {/* Prehľady v detaile rezervácie — karty Sumár pre kuchyňu / Suroviny / Zhrnutie */}
+      {reportsTarget && reportTabs.length > 0 && createPortal(
+        <div className="space-y-3">
+          {reportTabs.length > 1 && (
+            <Segmented
+              options={reportTabs}
+              value={activeReport}
+              onChange={v => { if (v) setReportTab(v) }}
+            />
+          )}
+          {/* neaktívne karty len skryté — suroviny sa nenačítavajú pri každom prepnutí */}
+          {reportTabs.map(t => (
+            <div key={t.value} className={t.value === activeReport ? '' : 'hidden'}>{t.node}</div>
+          ))}
           {error && (
-            <p className="mx-4 mb-3 text-sm text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">
+            <p className="text-sm text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">
               {error}
             </p>
           )}
         </div>,
-        customerPrintTarget,
+        reportsTarget,
       )}
 
       {/* Náhľad lístka pre termotlačiareň */}
-      {ticketPreview && (
-        <TicketPreview {...ticketPreview} onClose={() => setTicketPreview(null)} />
+      {/* V detaile rezervácie do body — tlač sa spúšťa z bloku Prehľady
+          a blok Menu môže byť zbalený (skrytý) */}
+      {ticketPreview && (reportsTarget
+        ? createPortal(<TicketPreview {...ticketPreview} onClose={() => setTicketPreview(null)} />, document.body)
+        : <TicketPreview {...ticketPreview} onClose={() => setTicketPreview(null)} />
       )}
 
       {/* Okno výberu položiek — bez potvrdzovania, klik mimo / Hotovo zatvorí.

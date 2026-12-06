@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IconCalendar, IconMessage, IconPhone, IconToolsKitchen2 } from '@tabler/icons-react'
 import { supabase } from '../../lib/supabase'
-import { useBookingsStore } from '../../store/bookings'
+import { useOpenBooking } from '../../hooks/useOpenBooking'
 import { useAuthStore } from '../../store/auth'
 import { formatDateSk } from '../../utils/format'
 import { EVENT_LABEL } from '../../lib/eventTypes'
@@ -36,7 +36,8 @@ const eventTimeOf = e => (e.menu_created ? ticketTimeOf(e) : '')
 // (zelené tlačidlo = menu je už vytvorené; zelená ako tlačidlá +/− v menu).
 export default function UpcomingEvents({ refreshKey }) {
   const navigate = useNavigate()
-  const openEditById = useBookingsStore(s => s.openEditById)
+  // > 14 dní pred akciou modál, inak rovno detail rezervácie
+  const openBooking = useOpenBooking()
   const isAdmin = useAuthStore(s => s.role) === 'admin'
   const [events, setEvents] = useState([])
   // Okno SMS (admin — brána BulkGate); ostatní majú SMS appku mobilu
@@ -85,7 +86,7 @@ export default function UpcomingEvents({ refreshKey }) {
             const smsText   = contactSmsText({ hallLabel, typeLabel, dateISO: e.date })
             return (
               <li key={e.id}
-                  onClick={() => openEditById(e.id)}
+                  onClick={() => openBooking(e.id, e.date)}
                   className="relative px-4 py-2.5 pl-5 cursor-pointer hover:bg-[#f6f9fb] transition-colors
                              flex items-center gap-3">
                 <div className="absolute left-0 inset-y-0 w-1" style={{ background: color }} />

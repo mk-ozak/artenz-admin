@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useNavigationType } from 'react-router-dom'
 import { IconHome, IconAlertTriangle } from '@tabler/icons-react'
 import { useFinanceTimeline, HALL_COLOR } from '../hooks/useFinanceTimeline'
 import { useBookingsStore } from '../store/bookings'
 import { pressToAdd } from '../utils/longPress'
 import BookingModal from '../components/BookingModal'
+import { useOpenBooking } from '../hooks/useOpenBooking'
+import { useScrollRestore } from '../hooks/useScrollRestore'
 
 // Formátovanie čísel po slovensky (medzera ako oddeľovač tisícov)
 const nf0 = new Intl.NumberFormat('sk-SK', { maximumFractionDigits: 0 })
@@ -38,7 +40,7 @@ function FilledBlock({ ev, onEdit, showDeposits = true }) {
   const withDeposit = showDeposits && ev.deposit > 0
   return (
     <div
-      {...pressToAdd(() => onEdit(ev.id))}
+      {...pressToAdd(() => onEdit(ev.id, ev.date))}
       className="flex-1 min-w-[92px] rounded-lg px-2.5 py-1.5 flex flex-col justify-center
                  cursor-pointer select-none"
       style={{ background: ev.color, flexGrow: ev.revenue }}
@@ -72,7 +74,7 @@ function MissingBlock({ ev, onEdit, showDeposits = true }) {
     : ev.missingGuests ? 'Chýba počet hostí' : 'Chýba cena na osobu'
   return (
     <div
-      {...pressToAdd(() => onEdit(ev.id))}
+      {...pressToAdd(() => onEdit(ev.id, ev.date))}
       className="min-w-[86px] rounded-lg px-2.5 py-1.5 flex items-center gap-1.5
                  border border-[#e5484d] bg-[#fdecec] cursor-pointer select-none"
       title={withDeposit ? `${why} · zaplatená záloha ${eur(ev.deposit)}` : why}
@@ -177,14 +179,21 @@ const headerLink = 'px-3 py-1.5 text-sm font-medium rounded-md transition-colors
 
 export default function Finance() {
   const navigate = useNavigate()
-  const [view, setView] = useState('future')     // 'future' = od dnes, 'past' = minulé tržby
+  // 'future' = od dnes, 'past' = minulé tržby; pri návrate „Späť" (z detailu
+  // rezervácie) ostane zvolený pohľad aj scroll
+  const navType = useNavigationType()
+  const [view, setView] = useState(() =>
+    navType === 'POP' && sessionStorage.getItem('finance:view') === 'past' ? 'past' : 'future')
+  useEffect(() => { sessionStorage.setItem('finance:view', view) }, [view])
   const isPast = view === 'past'
   const showDeposits = !isPast                    // v minulom pohľade zálohy nesledujeme
   const { months, grandTotal, grandDeposit, missingCount, loading, reload } = useFinanceTimeline(view)
+  useScrollRestore('finance:scroll', !loading)
   const grandNet = grandTotal - grandDeposit
 
   // Dlhé podržanie (dotyk) / klik (desktop) na akcii → modál „Upraviť rezerváciu"
-  const openEditById = useBookingsStore(s => s.openEditById)
+  // (> 14 dní pred akciou), inak rovno detail rezervácie
+  const openBooking  = useOpenBooking()
   const modalState   = useBookingsStore(s => s.modalState)
 
   // Po zatvorení modálu (uloženie / zmazanie) prepočítaj graf — rovnako ako Diár
@@ -334,7 +343,7 @@ export default function Finance() {
                     showDeposits={showDeposits}
                   />
                 )}
-                <MonthSection month={m} onEdit={openEditById} showDeposits={showDeposits} />
+                <MonthSection month={m} onEdit={openBooking} showDeposits={showDeposits} />
               </Fragment>
             )
           })

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { IconArrowLeft, IconCalendar, IconCopy, IconKey, IconMessage, IconPencil, IconPhone } from '@tabler/icons-react'
+import {
+  IconArrowLeft, IconCalendar, IconChevronDown, IconCopy, IconKey, IconMessage, IconPencil, IconPhone,
+} from '@tabler/icons-react'
 import { supabase } from '../lib/supabase'
 import { usersApi } from '../lib/usersApi'
 import { formatDateSk } from '../utils/format'
@@ -14,8 +16,12 @@ import BookingMenu from '../components/booking/BookingMenu'
 import SettlementPanel from '../components/SettlementPanel'
 import SettlementCard from '../components/booking/SettlementCard'
 import BookingHistory from '../components/booking/BookingHistory'
+import DetailSection from '../components/booking/DetailSection'
+import { bookingPhase, daysLabel } from '../lib/bookingPhase'
+import { eurText } from '../lib/settlement'
+import { useScrollRestore } from '../hooks/useScrollRestore'
 import { hallShortOf } from '../utils/kitchenTicket'
-import { drinksOnOf, menuGuestsMode } from '../lib/menuSummary'
+import { drinksOnOf, hiddenBlocksOf, menuGuestsMode } from '../lib/menuSummary'
 import { VO_COLOR, voCustomName, voLabel, voLabelWithName, voTitle } from '../lib/vo'
 import VoStatusToggle from '../components/vo/VoStatusToggle'
 import SmsDialog from '../components/SmsDialog'
@@ -67,6 +73,22 @@ function Fact({ label, value, alert = false, title }) {
   )
 }
 
+// Bloky detailu otvorené predvolene podľa fázy akcie (lib/bookingPhase);
+// ručné prepnutie sa pamätá pre rezerváciu do zavretia appky (sessionStorage)
+const SECTION_DEFAULTS = {
+  plan: { info: true,  settlement: false, menu: true,  reports: false, access: false, logs: false },
+  prep: { info: true,  settlement: false, menu: true,  reports: true,  access: false, logs: false },
+  day:  { info: false, settlement: false, menu: true,  reports: true,  access: false, logs: false },
+  past: { info: false, settlement: true,  menu: false, reports: false, access: false, logs: false },
+}
+const openKey = id => `bookingDetail:open:${id}`
+function readOpen(id) {
+  try { return JSON.parse(sessionStorage.getItem(openKey(id))) ?? {} } catch { return {} }
+}
+
+// „1 položka", „3 položky", „7 položiek"
+const plural = (n, one, few, many) => `${n} ${n === 1 ? one : n >= 2 && n <= 4 ? few : many}`
+
 // Detail rezervácie – dizajn ako dashboard. Základné údaje rezervácie sú tu
 // len informačne (editujú sa cez modál „Upraviť"); priamo sa editujú detaily
 // (výzdoba, rozpis hostí, požiadavky) a menu.
@@ -88,8 +110,13 @@ export default function BookingDetail() {
   const [accessError, setAccessError]   = useState('')
   const [confirmRevoke, setConfirmRevoke] = useState(false)
   const [copied, setCopied]             = useState('')    // 'link' | 'password'
-  // Miesto na spodku pre blok „Zhrnutie pre zákazníka" (vykresľuje ho menu)
-  const [customerPrintSlot, setCustomerPrintSlot] = useState(null)
+  // Miesto v bloku Prehľady — Sumár pre kuchyňu, Suroviny a Zhrnutie vykresľuje menu
+  const [reportsSlot, setReportsSlot] = useState(null)
+  // Zhrnutia v lištách blokov: doplatok z Vyúčtovania, počet záznamov v Logoch
+  const [settleSum, setSettleSum] = useState(null)   // { remaining, missing }
+  const [logCount, setLogCount]   = useState(null)
+  // Ručne prepnuté bloky { kľúč: true/false } — zvyšok podľa fázy akcie
+  const [openOverrides, setOpenOverrides] = useState(() => readOpen(id))
   // Výbery menu a katalóg kategórií z editora menu — studená kuchyňa vo Vyúčtovaní
   const [menuData, setMenuData] = useState(null)
   const revokeTimer = useRef(null)
@@ -161,6 +188,13 @@ export default function BookingDetail() {
       }
     })
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Iná rezervácia (rovnaká stránka) → jej zapamätané bloky
+  useEffect(() => { setOpenOverrides(readOpen(id)) }, [id])
+
+  // Nový príchod hore; návrat „Späť" (napr. z Nastavení menu) na rovnaké
+  // miesto — až keď je načítané aj menu (inak je stránka ešte nízka)
+  useScrollRestore(`bookingDetail:scroll:${id}`, !!booking && (!booking.menu_created || !!menuData))
 
   // Po zavretí modálu „Upraviť" (uloženie/vymazanie v BookingModal) refetchni detail
   useEffect(() => {
@@ -293,6 +327,70 @@ export default function BookingDetail() {
     ? contactSmsText({ hallLabel: HALL_LABEL[booking.hall] ?? booking.hall, typeLabel, dateISO: booking.date })
     : ''
 
+  // ── Zbaľovacie bloky ──
+  const phase  = booking ? bookingPhase(booking.date) : 'plan'
+  const isOpen = key => openOverrides[key] ?? SECTION_DEFAULTS[phase][key]
+  function toggle(key) {
+    setOpenOverrides(prev => {
+      const next = { ...prev, [key]: !(prev[key] ?? SECTION_DEFAULTS[phase][key]) }
+      try { sessionStorage.setItem(openKey(id), JSON.stringify(next)) } catch { /* bez úložiska len do obnovenia */ }
+      return next
+    })
+  }
+  const sec = key => ({ open: isOpen(key), onToggle: () => toggle(key) })
+
+  // Zhrnutia v lištách
+  const settleText = !settleSum ? ''
+    : settleSum.missing ? 'chýba cena'
+    : settleSum.remaining >= 0 ? `doplatiť ${eurText(settleSum.remaining)}`
+    : `preplatok ${eurText(-settleSum.remaining)}`
+  const menuSum = (() => {
+    if (!booking) return {}
+    if (!booking.menu_created) return { text: 'nevytvorené' }
+    if (!menuData) return { text: '' }
+    if (menuData.incomplete > 0) {
+      return { text: plural(menuData.incomplete, 'nedokončená', 'nedokončené', 'nedokončených'), alert: true }
+    }
+    // položky vo vypnutých blokoch (hlavné jedlo, raut, nápoje) sa nerátajú
+    const hidden  = hiddenBlocksOf({
+      mainOn: booking.main_enabled !== false,
+      rautOn: booking.raut_enabled !== false,
+      drinksOn: drinksOnOf(booking),
+    })
+    const blockOf = Object.fromEntries(menuData.categories.map(c => [c.id, c.block]))
+    const n = menuData.selections.filter(s => !hidden.includes(blockOf[s.category_id])).length
+    return { text: n ? plural(n, 'položka', 'položky', 'položiek') : 'prázdne' }
+  })()
+  const logsText = logCount == null ? '' : logCount ? plural(logCount, 'záznam', 'záznamy', 'záznamov') : 'žiadne'
+
+  // Vyúčtovanie — rozpis účtu podľa menu, zálohy, doplatok, výstupy pre zákazníka
+  // (nie VO); Doklad a spôsob platby od dňa akcie (aj VO), vždy editovateľné.
+  // Pred dňom akcie (zajtra a neskôr) je menej výrazné (šedé) a až pod Prehľadmi.
+  const settleMuted = phase === 'plan' || phase === 'prep'
+  const settlementSection = booking && form && (
+    isAdmin && (!isVo || canSettle) && (
+      <DetailSection
+        title={isVo ? 'Doklad a platba' : 'Vyúčtovanie'}
+        summary={isVo ? '' : settleText}
+        summaryAlert={!isVo && !settleMuted && !!settleSum?.missing}
+        {...sec('settlement')}
+      >
+        {!isVo && (
+          <SettlementCard
+            booking={booking}
+            menu={menuData}
+            onPatch={patchBooking}
+            onSmsSent={() => setSmsSent(n => n + 1)}
+            onSummary={setSettleSum}
+            bare
+            muted={settleMuted}
+          />
+        )}
+        {canSettle && <SettlementPanel bookingId={id} />}
+      </DetailSection>
+    )
+  )
+
   return (
     <div className="flex flex-col min-h-screen bg-white">
       {/* Hlavička */}
@@ -319,120 +417,142 @@ export default function BookingDetail() {
 
         {booking && form && (
           <>
-            {/* Zhrnutie */}
+            {/* Základné info — zbalené: meno, stav, dátum, sála, kontakt;
+                rozbalené aj poznámky, údaje rezervácie a Upraviť */}
             <div className="relative rounded-card bg-white border border-[#e0e8ec] px-4 py-3 pl-5 overflow-hidden">
               <div className="absolute left-0 inset-y-0 w-1" style={{ background: color }} />
-              <div className="flex items-start justify-between gap-3">
-                {/* Objednávka VO: „ČIERNE - 261017004" namiesto názvu od VO (číslo je v názve) */}
-                <p className="text-[17px] font-semibold text-[#1a2830]">
-                  {isVo ? voTitle(booking) : form.customerName}
-                  {!isVo && (
-                    <span className="ml-2 text-[12px] font-normal uppercase tracking-wider text-[#9ab0ba]">
-                      {typeLabel}
+              <div onClick={() => toggle('info')} className="cursor-pointer select-none">
+                <div className="flex items-start justify-between gap-3">
+                  {/* Objednávka VO: „ČIERNE - 261017004" namiesto názvu od VO (číslo je v názve) */}
+                  <p className="text-[17px] font-semibold text-[#1a2830]">
+                    {isVo ? voTitle(booking) : form.customerName}
+                    {!isVo && (
+                      <span className="ml-2 text-[12px] font-normal uppercase tracking-wider text-[#9ab0ba]">
+                        {typeLabel}
+                      </span>
+                    )}
+                  </p>
+                  <div className="shrink-0 flex items-center gap-2">
+                    {!isVo && (
+                    <span className="text-[11px] font-bold px-2.5 py-1 rounded-full"
+                          style={STATUS_STYLE[form.status ?? 'dopyt']}>
+                      {STATUSES.find(s => s.value === form.status)?.label ?? form.status}
+                    </span>
+                    )}
+                    {/* klik spracuje karta — tlačidlo pre klávesnicu/čítačky */}
+                    <button
+                      type="button"
+                      aria-expanded={isOpen('info')}
+                      aria-label="Základné info"
+                      className="-mr-1 p-0.5 rounded text-[#8aaabb] hover:text-[#3a5160] transition-colors"
+                    >
+                      <IconChevronDown
+                        size={18}
+                        className={`transition-transform ${isOpen('info') ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex gap-x-4 gap-y-2 mt-2 items-center flex-wrap">
+                  <span className="flex items-center gap-1 text-xs text-[#6a8898]">
+                    <IconCalendar size={14} />
+                    {formatDateSk(booking.date)}
+                  </span>
+                  <span className="text-xs font-bold" style={{ color }}>
+                    {isVo ? 'VO' : (HALL_LABEL[booking.hall] ?? booking.hall)}
+                  </span>
+                  <span className="text-xs text-[#9ab0ba]">{daysLabel(booking.date)}</span>
+                  {form.phone?.trim() && (
+                    <span className="flex items-center gap-2 ml-auto" onClick={e => e.stopPropagation()}>
+                      <span className="text-xs font-medium text-[#3a5160]">{form.phone}</span>
+                      <a
+                        href={`tel:${form.phone.replace(/\s+/g, '')}`}
+                        title={`Zavolať ${form.phone}`}
+                        aria-label="Zavolať"
+                        className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
+                                   justify-center text-[#3a5160] hover:bg-[#eaf4f2] hover:text-[#2a8d83]
+                                   transition-colors"
+                      >
+                        <IconPhone size={16} />
+                      </a>
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          onClick={() => setSmsOpen(true)}
+                          title={`SMS na ${form.phone}`}
+                          aria-label="Poslať SMS"
+                          className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
+                                     justify-center text-[#3a5160] hover:bg-[#eef2fa] hover:text-[#4a6bb8]
+                                     transition-colors"
+                        >
+                          <IconMessage size={16} />
+                        </button>
+                      ) : (
+                        <a
+                          href={smsHref(form.phone, contactText)}
+                          title={`SMS na ${form.phone}`}
+                          aria-label="Poslať SMS"
+                          className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
+                                     justify-center text-[#3a5160] hover:bg-[#eef2fa] hover:text-[#4a6bb8]
+                                     transition-colors"
+                        >
+                          <IconMessage size={16} />
+                        </a>
+                      )}
                     </span>
                   )}
-                </p>
-                {!isVo && (
-                <span className="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full"
-                      style={STATUS_STYLE[form.status ?? 'dopyt']}>
-                  {STATUSES.find(s => s.value === form.status)?.label ?? form.status}
-                </span>
-                )}
-              </div>
-              <div className="flex gap-4 mt-2 items-center flex-wrap">
-                <span className="flex items-center gap-1 text-xs text-[#6a8898]">
-                  <IconCalendar size={14} />
-                  {formatDateSk(booking.date)}
-                </span>
-                <span className="text-xs font-bold" style={{ color }}>
-                  {isVo ? 'VO' : (HALL_LABEL[booking.hall] ?? booking.hall)}
-                </span>
-                {form.phone?.trim() && (
-                  <span className="flex items-center gap-2 ml-auto">
-                    <span className="text-xs font-medium text-[#3a5160]">{form.phone}</span>
-                    <a
-                      href={`tel:${form.phone.replace(/\s+/g, '')}`}
-                      title={`Zavolať ${form.phone}`}
-                      aria-label="Zavolať"
-                      className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
-                                 justify-center text-[#3a5160] hover:bg-[#eaf4f2] hover:text-[#2a8d83]
-                                 transition-colors"
-                    >
-                      <IconPhone size={16} />
-                    </a>
-                    {isAdmin ? (
-                      <button
-                        type="button"
-                        onClick={() => setSmsOpen(true)}
-                        title={`SMS na ${form.phone}`}
-                        aria-label="Poslať SMS"
-                        className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
-                                   justify-center text-[#3a5160] hover:bg-[#eef2fa] hover:text-[#4a6bb8]
-                                   transition-colors"
-                      >
-                        <IconMessage size={16} />
-                      </button>
-                    ) : (
-                      <a
-                        href={smsHref(form.phone, contactText)}
-                        title={`SMS na ${form.phone}`}
-                        aria-label="Poslať SMS"
-                        className="w-9 h-9 rounded-lg border border-[#d5e2e9] bg-white flex items-center
-                                   justify-center text-[#3a5160] hover:bg-[#eef2fa] hover:text-[#4a6bb8]
-                                   transition-colors"
-                      >
-                        <IconMessage size={16} />
-                      </a>
-                    )}
-                  </span>
-                )}
-              </div>
-
-              {/* Poznámky z modálu */}
-              {form.decoration?.trim() && (
-                <p className="mt-2 text-sm text-[#3a5160] whitespace-pre-wrap">
-                  <span className="font-semibold text-[#6a8898]">Poznámky: </span>
-                  {form.decoration}
-                </p>
-              )}
-
-              {/* Základné údaje rezervácie — informačne; editujú sa cez „Upraviť" */}
-              <div className="flex items-end gap-x-5 gap-y-2 mt-3 pt-3 border-t border-[#eef3f6] flex-wrap">
-                <Fact
-                  label="Očakávaných hostí"
-                  value={form.expectedGuests || '—'}
-                  alert={guestsAlert}
-                  title={guestsAlert ? 'Z menu vyšiel prázdny alebo nulový počet hostí — skontroluj menu' : undefined}
-                />
-                <Fact label="Cena na osobu" value={eur(form.estimatedPrice)} />
-                <Fact
-                  label="Záloha"
-                  value={form.deposit !== '' && form.deposit != null && Number(form.deposit) === 0
-                    ? 'Bez zálohy'
-                    : eur(form.deposit)}
-                />
-                {editable && (
-                  <button
-                    onClick={openEdit}
-                    className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold
-                               transition-opacity hover:opacity-90"
-                    style={{ background: '#4cbfb3', color: '#0a2d2a' }}
-                  >
-                    <IconPencil size={14} stroke={2.2} /> Upraviť
-                  </button>
-                )}
-              </div>
-
-              {/* Objednávka VO — Koncept / FINAL (FINAL zamyká objednávku pre VO) */}
-              {isVo && (
-                <div className="mt-3 sm:w-72">
-                  <VoStatusToggle
-                    bookingId={booking.id}
-                    value={booking.vo_status ?? 'koncept'}
-                    disabled={!editable}
-                    onChange={next => setBooking(b => ({ ...b, vo_status: next }))}
-                  />
                 </div>
+              </div>
+
+              {isOpen('info') && (
+                <>
+                  {/* Poznámky z modálu */}
+                  {form.decoration?.trim() && (
+                    <p className="mt-2 text-sm text-[#3a5160] whitespace-pre-wrap">
+                      <span className="font-semibold text-[#6a8898]">Poznámky: </span>
+                      {form.decoration}
+                    </p>
+                  )}
+
+                  {/* Základné údaje rezervácie — informačne; editujú sa cez „Upraviť" */}
+                  <div className="flex items-end gap-x-5 gap-y-2 mt-3 pt-3 border-t border-[#eef3f6] flex-wrap">
+                    <Fact
+                      label="Očakávaných hostí"
+                      value={form.expectedGuests || '—'}
+                      alert={guestsAlert}
+                      title={guestsAlert ? 'Z menu vyšiel prázdny alebo nulový počet hostí — skontroluj menu' : undefined}
+                    />
+                    <Fact label="Cena na osobu" value={eur(form.estimatedPrice)} />
+                    <Fact
+                      label="Záloha"
+                      value={form.deposit !== '' && form.deposit != null && Number(form.deposit) === 0
+                        ? 'Bez zálohy'
+                        : eur(form.deposit)}
+                    />
+                    {editable && (
+                      <button
+                        onClick={openEdit}
+                        className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold
+                                   transition-opacity hover:opacity-90"
+                        style={{ background: '#4cbfb3', color: '#0a2d2a' }}
+                      >
+                        <IconPencil size={14} stroke={2.2} /> Upraviť
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Objednávka VO — Koncept / FINAL (FINAL zamyká objednávku pre VO) */}
+                  {isVo && (
+                    <div className="mt-3 sm:w-72">
+                      <VoStatusToggle
+                        bookingId={booking.id}
+                        value={booking.vo_status ?? 'koncept'}
+                        disabled={!editable}
+                        onChange={next => setBooking(b => ({ ...b, vo_status: next }))}
+                      />
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -442,21 +562,12 @@ export default function BookingDetail() {
               </p>
             )}
 
-            {/* Vyúčtovanie — rozpis účtu podľa menu, zálohy, doplatok (nie VO) */}
-            {isAdmin && !isVo && (
-              <SettlementCard
-                booking={booking}
-                menu={menuData}
-                onPatch={patchBooking}
-                onSmsSent={() => setSmsSent(n => n + 1)}
-              />
-            )}
-
-            {/* Doklad a spôsob platby — od dňa akcie, vždy editovateľné */}
-            {isAdmin && canSettle && <SettlementPanel bookingId={id} />}
+            {/* Vyúčtovanie navrchu od dňa akcie */}
+            {!settleMuted && settlementSection}
 
             {/* Menu — počty hostí, požiadavky ku strave a jedálny lístok;
-                všetko sa ukladá samo */}
+                všetko sa ukladá samo. Zbalené ostáva pripojené (dáta pre
+                Vyúčtovanie a Prehľady). */}
             <BookingMenu
               bookingId={id}
               editable={editable}
@@ -471,19 +582,38 @@ export default function BookingDetail() {
                 hallShort: hallShortOf(booking),
                 notes: form.decoration,
               }}
-              customerPrintTarget={customerPrintSlot}
+              reportsTarget={reportsSlot}
               drinks={drinksOnOf(booking)}
               onGuestsChange={refreshGuests}
               onMenuChange={setMenuData}
+              section={{ ...sec('menu'), summary: menuSum.text, summaryAlert: menuSum.alert }}
             />
+
+            {/* Prehľady — Sumár pre kuchyňu, Suroviny, Zhrnutie pre zákazníka;
+                obsah s kartami dodá menu (portál do slotu) */}
+            <DetailSection
+              title="Prehľady"
+              summary={booking.menu_created ? '' : 'bez menu'}
+              {...sec('reports')}
+            >
+              <div ref={setReportsSlot} className="peer empty:hidden" />
+              <p className="hidden peer-empty:block px-1 text-sm text-gray-500">
+                {!booking.menu_created ? 'Menu nie je vytvorené.' : menuData ? 'Menu je prázdne.' : 'Načítavam…'}
+              </p>
+            </DetailSection>
+
+            {/* Vyúčtovanie pred dňom akcie — až pod Prehľadmi */}
+            {settleMuted && settlementSection}
 
             {/* Prístup zákazníka – len admin (objednávka VO ho nemá — VO má vlastné prihlásenie) */}
             {isAdmin && !isVo && (
+            <DetailSection
+              title="Prístup zákazníka"
+              summary={!booking.user_id ? 'bez prístupu' : customerMenuOpen ? 'menu odomknuté' : 'menu zamknuté'}
+              {...sec('access')}
+            >
             <div className="rounded-card bg-white border border-[#e0e8ec] overflow-hidden">
-              <p className="text-[10px] text-[#8aaabb] tracking-widest uppercase px-4 pt-3 pb-1">
-                Prístup zákazníka
-              </p>
-              <div className="px-4 pb-4 space-y-3">
+              <div className="px-4 py-4 space-y-3">
                 {!booking.user_id ? (
                   <>
                     <p className="text-sm text-gray-500">
@@ -613,13 +743,23 @@ export default function BookingDetail() {
                 )}
               </div>
             </div>
+            </DetailSection>
             )}
 
-            {/* Zhrnutie pre zákazníka (tlač) — úplne naspodu; obsah dodá menu */}
-            <div ref={setCustomerPrintSlot} className="empty:hidden" />
-
-            {/* História rezervácie (logy) — úplne naspodu, len admin */}
-            {isAdmin && <BookingHistory bookingId={id} booking={booking} access={access} vo={isVo} reloadKey={smsSent} />}
+            {/* Logy — história rezervácie, len admin */}
+            {isAdmin && (
+              <DetailSection title="Logy" summary={logsText} {...sec('logs')}>
+                <BookingHistory
+                  bookingId={id}
+                  booking={booking}
+                  access={access}
+                  vo={isVo}
+                  reloadKey={smsSent}
+                  bare
+                  onCount={setLogCount}
+                />
+              </DetailSection>
+            )}
           </>
         )}
 

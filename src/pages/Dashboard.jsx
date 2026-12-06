@@ -8,10 +8,12 @@ import BottomNav from '../components/layout/BottomNav'
 import BookingModal from '../components/BookingModal'
 import NavGrid from '../components/dashboard/NavGrid'
 import UpcomingEvents from '../components/dashboard/UpcomingEvents'
+import PendingSettlements from '../components/dashboard/PendingSettlements'
 import ExpectedDeposits from '../components/dashboard/ExpectedDeposits'
 import ReceivedDeposits from '../components/dashboard/ReceivedDeposits'
 import DeletedBookings from '../components/dashboard/DeletedBookings'
 import RecentlyAdded from '../components/dashboard/RecentlyAdded'
+import { useScrollRestore } from '../hooks/useScrollRestore'
 import DaySummary from '../components/dashboard/DaySummary'
 
 // Jednotný dashboard pre mobil, tablet aj desktop – bez bočného menu,
@@ -20,7 +22,8 @@ export default function Dashboard() {
   const { data: stats } = useStatsThisMonth()
   const meniny = getNameDay()
 
-  // Klik na položku v blokoch otvorí modál „Upraviť rezerváciu";
+  // Klik na položku v blokoch otvorí modál „Upraviť rezerváciu" (> 14 dní pred
+  // akciou, inak detail rezervácie — hooks/useOpenBooking);
   // po jeho zatvorení (uloženie / zmazanie) sa bloky načítajú nanovo.
   const modalState = useBookingsStore(s => s.modalState)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -29,6 +32,10 @@ export default function Dashboard() {
     if (prevModal.current !== null && modalState === null) setRefreshKey(k => k + 1)
     prevModal.current = modalState
   }, [modalState])
+
+  // Návrat „Späť" z detailu rezervácie → rovnaké miesto (bloky sa načítavajú
+  // samostatne — obnova chvíľu skúša, kým stránka nie je dosť vysoká)
+  useScrollRestore('dashboard:scroll', true)
 
   return (
     <div className="flex flex-col min-h-screen bg-white">
@@ -51,11 +58,13 @@ export default function Dashboard() {
         {/* 3. Veľké tlačidlá */}
         <NavGrid stats={stats} />
 
-        {/* 4.–8. Desktop: vľavo akcie a pod nimi sumár jedál; vpravo zálohy, posledné
+        {/* 4.–8. Desktop: vľavo akcie na vyúčtovanie, najbližšie akcie a pod nimi sumár jedál; vpravo zálohy, posledné
             pridané a úplne dole posledné vymazané. Mobil/tablet: pod sebou v jednom
             stĺpci, sumár jedál úplne naspodu (pravý stĺpec cez dva riadky mriežky). */}
         <div className="px-4 pb-2 grid grid-cols-1 xl:grid-cols-2 xl:grid-rows-[auto_1fr] gap-2 items-start">
-          <div className="min-w-0">
+          <div className="min-w-0 flex flex-col gap-2">
+            {/* Akcie na vyúčtovanie (admin) — len keď nejaké sú */}
+            <PendingSettlements refreshKey={refreshKey} />
             <UpcomingEvents refreshKey={refreshKey} />
           </div>
           <div className="min-w-0 flex flex-col gap-2 xl:row-span-2">

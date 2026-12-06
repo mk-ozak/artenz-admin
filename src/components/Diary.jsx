@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useNavigationType } from 'react-router-dom'
 import { IconHome, IconSearch, IconTable, IconX } from '@tabler/icons-react'
 import { exportDiaryYear, exportAllBookings } from '../utils/exportDiary'
 import { exportDiaryYearPdf } from '../utils/exportDiaryPdf'
@@ -13,6 +13,8 @@ import { formatDateSkYear } from '../utils/format'
 import { EVENT_LABEL } from '../lib/eventTypes'
 import { VO_COLOR, VO_DIARY_STYLE, VO_STATUS_LABEL } from '../lib/vo'
 import { menuGuestsMode } from '../lib/menuSummary'
+import { useOpenBooking } from '../hooks/useOpenBooking'
+import { useScrollRestore } from '../hooks/useScrollRestore'
 
 const MIN_YEAR = 2024
 
@@ -51,7 +53,18 @@ export default function Diary() {
   //  - { year, part:'full' }   → celý (minulý/budúci) rok
   //  - { year:currentYear, part:'past' }   → predošlé mesiace tohto roku (label „2026*")
   //  - { year:currentYear, part:'future' } → aktuálny mesiac a ďalej (label „2026")
-  const [page, setPage] = useState({ year: currentYear, part: 'future' })
+  // Návrat „Späť" (z detailu rezervácie) → tá istá stránka diára aj scroll
+  const navType = useNavigationType()
+  const [page, setPage] = useState(() => {
+    if (navType === 'POP') {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem('diary:page'))
+        if (saved?.year && saved?.part) return saved
+      } catch { /* poškodený záznam → predvolená strana */ }
+    }
+    return { year: currentYear, part: 'future' }
+  })
+  useEffect(() => { sessionStorage.setItem('diary:page', JSON.stringify(page)) }, [page])
 
   function prevPage(p) {
     if (p.year === currentYear && p.part === 'future')
@@ -73,12 +86,17 @@ export default function Diary() {
   const isPastPage = page.part === 'past' || page.year < currentYear
   const yearLabel  = page.part === 'past' ? `${currentYear}*` : `${page.year}`
 
-  const { openAddModal, openEditModal, modalState } = useBookingsStore()
+  const { openAddModal, modalState } = useBookingsStore()
+  // > 14 dní pred akciou modál, inak rovno detail rezervácie
+  const openBooking = useOpenBooking()
   const isAdmin = useAuthStore(s => s.role) === 'admin'
   const prevModal = useRef(modalState)
 
   const [bookings,  setBookings]  = useState([])
   const [loading,   setLoading]   = useState(true)
+  // Scroll tabuľky diára — pri návrate „Späť" sa obnoví po načítaní roka
+  const scrollRef = useRef(null)
+  useScrollRestore('diary:scroll', !loading, scrollRef)
   const [exporting,     setExporting]     = useState(null)  // 'year' | 'pdf' | 'all' | null
   const [confirmExport, setConfirmExport] = useState(false)
 
@@ -222,7 +240,7 @@ export default function Diary() {
   }
 
   function handleBookingClick(booking) {
-    openEditModal(toFrontend(booking))
+    openBooking(booking.id, booking.date, toFrontend(booking))
   }
 
   function handleCellClick(dateISO, hall) {
@@ -316,7 +334,7 @@ export default function Diary() {
       </div>
 
       {/* Scrollable diary table */}
-      <div className="flex-1 overflow-auto" data-diary-scroll>
+      <div ref={scrollRef} className="flex-1 overflow-auto" data-diary-scroll>
         {/* Mobil (< sm): o polovicu užšie stĺpce + horizontálny posun.
             Tablet/desktop (≥ sm): plná šírka bez posunu. */}
         <div className="min-w-[430px] sm:min-w-full">
@@ -433,7 +451,7 @@ export default function Diary() {
                     <button
                       key={b.id}
                       type="button"
-                      onClick={() => { setSearchOpen(false); openEditModal(toFrontend(b)) }}
+                      onClick={() => { setSearchOpen(false); openBooking(b.id, b.date, toFrontend(b)) }}
                       className="w-full text-left px-4 py-2.5 hover:bg-gray-50 transition-colors
                                  flex items-center gap-3"
                     >

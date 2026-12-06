@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, createContext, useContext, useEffect, useMemo, useState } from 'react'
 import {
   IconArrowBackUp, IconLoader2, IconMessage, IconPhoto, IconPlus, IconPrinter, IconX,
 } from '@tabler/icons-react'
@@ -26,12 +26,20 @@ const priceText = v => (Number.isInteger(v) ? String(v) : Number(v).toFixed(2).r
 // Text poľa → číslo (berie čiarku aj typografické mínus „−"), neplatné → null
 const parseEur = v => parseAmount(String(v ?? '').replace('\u2212', '-'))
 
+// Akcia je až zajtra a neskôr → vyúčtovanie menej výrazné: texty, sumy
+// aj upozornenia (chýbajúca cena) šedé, ODOSLAŤ SMS ako bežné tlačidlo
+const MutedCtx = createContext(false)
+const MUTED_TEXT = 'text-[#8aa3af]'
+// farba textu: bežná trieda, pri tlmenom vyúčtovaní šedá
+const tone = (muted, cls) => (muted ? MUTED_TEXT : cls)
+
 // Číselné pole, ktoré ukladá až pri opustení (alebo Enter). Neplatný text
 // (písmená, desatinné číslo v počte, mínus kde nesmie byť) sa vráti späť.
 function NumField({ value, onCommit, integer = false, negative = false, invalid = false,
                     highlight = false, className = '', label }) {
   const [draft, setDraft] = useState(null)   // null = pole sa práve neupravuje
   const shown = draft ?? numText(value)
+  const muted = useContext(MutedCtx)
 
   function commit() {
     if (draft == null) return
@@ -59,7 +67,8 @@ function NumField({ value, onCommit, integer = false, negative = false, invalid 
       }}
       className={`border rounded-md px-1.5 py-1 text-sm text-right focus:outline-none
                   focus:ring-2 focus:ring-[#4cbfb3]
-                  ${invalid ? 'border-[#e5484d] bg-[#fdecec]'
+                  ${muted ? `border-gray-200 bg-white ${MUTED_TEXT}`
+                    : invalid ? 'border-[#e5484d] bg-[#fdecec]'
                     : highlight ? 'border-[#e8c98a] bg-[#fff5e6]'
                     : 'border-gray-300 bg-white'} ${className}`}
     />
@@ -68,14 +77,15 @@ function NumField({ value, onCommit, integer = false, negative = false, invalid 
 
 // Riadok vyúčtovania: názov (môže sa zalomiť) · počet × cena · suma
 function Row({ label, hint, children, sum, onRemove }) {
+  const muted = useContext(MutedCtx)
   return (
     <div className="flex items-center gap-1.5 py-1">
       <div className="flex-1 min-w-0">
-        <p className="text-[13px] leading-tight text-[#3a5160]">{label}</p>
+        <p className={`text-[13px] leading-tight ${tone(muted, 'text-[#3a5160]')}`}>{label}</p>
         {hint}
       </div>
       {children}
-      <span className="w-[68px] shrink-0 text-right text-sm font-semibold text-[#1a2830]">
+      <span className={`w-[68px] shrink-0 text-right text-sm font-semibold ${tone(muted, 'text-[#1a2830]')}`}>
         {eurText(sum)}
       </span>
       {onRemove && (
@@ -106,11 +116,17 @@ const SectionTitle = ({ children }) => (
 //   menu    — { categories, selections } z MenuEditoru (null = menu nie je načítané)
 //   onPatch(patch) — zlúčenie zmeneného stĺpca do stavu detailu
 //   onSmsSent() — odišla SMS (detail obnoví Históriu rezervácie)
+//   onSummary({ remaining, missing }) — doplatok pre lištu bloku Vyúčtovanie
+//     (remaining záporné = preplatok, missing = chýba cena → doplatok neurčený)
+//   bare — v zbaľovacom bloku detailu: bez vlastného nadpisu „Vyúčtovanie"
+//   muted — akcia je až zajtra a neskôr: všetko šedé (aj chýbajúca cena)
 // Ukladá sa hneď: jednotková cena do estimated_price (Cena na osobu),
 // ostatné do bookings.settlement. Menu, lístky ani Očakávaných hostí nemení.
 // Pre zákazníka: ODOSLAŤ SMS (rozpis, dlhý sa delí na viac správ), PNG a tlač
 // A4 (s QR kódom na doplatok) — len keď majú všetky riadky cenu.
-export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
+export default function SettlementCard({
+  booking, menu, onPatch, onSmsSent, onSummary, bare = false, muted = false,
+}) {
   const [error, setError]   = useState('')
   const [smsText, setSmsText] = useState(null)   // otvorené okno SMS
   const [busy, setBusy]     = useState(null)     // 'png' | 'a4'
@@ -217,6 +233,11 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
   const missing   = st.missingPrice || st.missingColdPrice
   const blocked   = missing || (booking.menu_created && !menu)
 
+  // Doplatok pre lištu bloku (detail rezervácie)
+  useEffect(() => {
+    onSummary?.({ remaining: st.remaining, missing })
+  }, [st.remaining, missing]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const openSms = () => setSmsText(settlementSmsText({ typeLabel, dateISO: booking.date, hallLabel, st }))
   const docOf   = () => settlementDocOf({ booking, st, typeLabel, hallLabel })
 
@@ -257,11 +278,14 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
   }
 
   return (
+    <MutedCtx.Provider value={muted}>
     <div className="rounded-card bg-white border border-[#e0e8ec] overflow-hidden">
-      <p className="text-[10px] text-[#8aaabb] tracking-widest uppercase px-4 pt-3 pb-1">
-        Vyúčtovanie
-      </p>
-      <div className="px-4 pb-4">
+      {!bare && (
+        <p className="text-[10px] text-[#8aaabb] tracking-widest uppercase px-4 pt-3 pb-1">
+          Vyúčtovanie
+        </p>
+      )}
+      <div className={`px-4 pb-4 ${bare ? 'pt-2' : ''}`}>
         {/* Hostia × jednotková cena */}
         {st.guests.map(g => {
           // plnú cenu (dospelí, raut) zadáva admin, cena detí je odvodená
@@ -272,7 +296,7 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
                 label={g.label}
                 sum={g.sum}
                 hint={g.overridden && (
-                  <span className="flex items-center gap-1 text-[10px] text-[#a87d20]">
+                  <span className={`flex items-center gap-1 text-[10px] ${tone(muted, 'text-[#a87d20]')}`}>
                     v menu {g.menuCount}
                     <button
                       type="button"
@@ -326,7 +350,7 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
           )
         })}
         {st.missingPrice && (
-          <p className="text-[11px] text-[#c53a3f]">Chýba jednotková cena (Cena na osobu).</p>
+          <p className={`text-[11px] ${tone(muted, 'text-[#c53a3f]')}`}>Chýba jednotková cena (Cena na osobu).</p>
         )}
 
         {/* Studená kuchyňa — počet z menu, cena z cenníka (Nastavenia → Menu);
@@ -340,7 +364,7 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
                 label={c.label}
                 sum={c.sum}
                 hint={c.overridden ? (
-                  <span className="flex items-center gap-1 text-[10px] text-[#a87d20]">
+                  <span className={`flex items-center gap-1 text-[10px] ${tone(muted, 'text-[#a87d20]')}`}>
                     v cenníku {c.listPrice != null ? eurText(c.listPrice) : 'bez ceny'}
                     <button
                       type="button"
@@ -353,7 +377,7 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
                     </button>
                   </span>
                 ) : c.listPrice == null && (
-                  <span className="block text-[10px] text-[#c53a3f]">bez ceny v cenníku</span>
+                  <span className={`block text-[10px] ${tone(muted, 'text-[#c53a3f]')}`}>bez ceny v cenníku</span>
                 )}
               >
                 <span className="shrink-0 text-right text-sm text-[#6a8898] whitespace-nowrap">
@@ -442,7 +466,7 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
                            focus:outline-none focus:ring-2 focus:ring-[#4cbfb3]"
               />
               <span className="text-xs text-[#9ab0ba]">€</span>
-              <span className="flex-1 min-w-0 text-right text-sm font-semibold text-[#1a2830]">
+              <span className={`flex-1 min-w-0 text-right text-sm font-semibold ${tone(muted, 'text-[#1a2830]')}`}>
                 {addValid ? eurText(Math.round(addQty * addPrice * 100) / 100) : ''}
               </span>
               <button
@@ -481,8 +505,8 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
 
         {/* Spolu, zálohy, doplatok */}
         <div className="mt-3 pt-2 border-t border-[#eef3f6] flex items-center justify-between">
-          <span className="text-sm font-semibold text-[#3a5160]">Spolu</span>
-          <span className="text-sm font-bold text-[#1a2830]">{eurText(st.total)}</span>
+          <span className={`text-sm font-semibold ${tone(muted, 'text-[#3a5160]')}`}>Spolu</span>
+          <span className={`text-sm font-bold ${tone(muted, 'text-[#1a2830]')}`}>{eurText(st.total)}</span>
         </div>
 
         {st.payments.length > 0 ? (
@@ -507,18 +531,18 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
           {st.missingPrice ? (
             // bez ceny sa doplatok nedá určiť (inak by zálohy vyzerali ako preplatok)
             <>
-              <span className="text-[15px] font-bold text-[#1a2830]">Zostáva doplatiť</span>
-              <span className="text-[17px] font-bold text-[#c53a3f]">—</span>
+              <span className={`text-[15px] font-bold ${tone(muted, 'text-[#1a2830]')}`}>Zostáva doplatiť</span>
+              <span className={`text-[17px] font-bold ${tone(muted, 'text-[#c53a3f]')}`}>—</span>
             </>
           ) : st.remaining >= 0 ? (
             <>
-              <span className="text-[15px] font-bold text-[#1a2830]">Zostáva doplatiť</span>
-              <span className="text-[17px] font-bold text-[#2a8d83]">{eurText(st.remaining)}</span>
+              <span className={`text-[15px] font-bold ${tone(muted, 'text-[#1a2830]')}`}>Zostáva doplatiť</span>
+              <span className={`text-[17px] font-bold ${tone(muted, 'text-[#2a8d83]')}`}>{eurText(st.remaining)}</span>
             </>
           ) : (
             <>
-              <span className="text-[15px] font-bold text-[#a87d20]">Preplatok — vrátiť</span>
-              <span className="text-[17px] font-bold text-[#a87d20]">{eurText(-st.remaining)}</span>
+              <span className={`text-[15px] font-bold ${tone(muted, 'text-[#a87d20]')}`}>Preplatok — vrátiť</span>
+              <span className={`text-[17px] font-bold ${tone(muted, 'text-[#a87d20]')}`}>{eurText(-st.remaining)}</span>
             </>
           )}
         </div>
@@ -526,7 +550,7 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
         {/* Pre zákazníka: SMS (najväčšie), PNG, tlač A4 */}
         <div className="mt-4 space-y-2">
           {missing && (
-            <p className="text-[11px] text-[#c53a3f]">
+            <p className={`text-[11px] ${tone(muted, 'text-[#c53a3f]')}`}>
               Doplň chýbajúce ceny — potom sa vyúčtovanie dá poslať aj vytlačiť.
             </p>
           )}
@@ -534,10 +558,11 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
             type="button"
             onClick={openSms}
             disabled={blocked || !phone}
-            className="w-full py-3.5 rounded-lg flex items-center justify-center gap-2 text-sm font-bold
+            className={`w-full py-3.5 rounded-lg flex items-center justify-center gap-2 text-sm font-bold
                        tracking-wide transition-opacity hover:opacity-90 disabled:opacity-40
-                       disabled:cursor-not-allowed"
-            style={{ background: '#4cbfb3', color: '#0a2d2a' }}
+                       disabled:cursor-not-allowed
+                       ${muted ? 'border border-[#d5e2e9] bg-white text-[#6a8898]' : ''}`}
+            style={muted ? undefined : { background: '#4cbfb3', color: '#0a2d2a' }}
           >
             <IconMessage size={18} />
             ODOSLAŤ SMS
@@ -590,5 +615,6 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
         />
       )}
     </div>
+    </MutedCtx.Provider>
   )
 }

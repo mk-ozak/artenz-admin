@@ -31,9 +31,14 @@ function onlyVisibleChanges(log) {
 // reloadKey po odoslaní SMS → história sa načíta znova.
 // vo: objednávka VO (texty „…objednávku"); restricted: históriu číta VO —
 // vidí len zmeny polí objednávky, nie naše interné údaje (cena, záloha…).
-export default function BookingHistory({ bookingId, booking, access, vo = false, restricted = false, reloadKey = 0 }) {
+// bare: v bloku Logy detailu rezervácie — biela karta bez vlastného nadpisu;
+// onCount(n): počet záznamov pre lištu bloku
+export default function BookingHistory({
+  bookingId, booking, access, vo = false, restricted = false, reloadKey = 0, bare = false, onCount,
+}) {
   const [logs, setLogs]   = useState([])
   const [names, setNames] = useState({})  // { user_id: meno }
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -69,20 +74,29 @@ export default function BookingHistory({ bookingId, booking, access, vo = false,
         .map(l => restricted ? onlyVisibleChanges(l) : l)
         .filter(l => l.action !== 'booking_update' || l.details?.changes)
         .sort((a, b) => b.id - a.id)
-      if (!cancelled) { setLogs(all); setNames(userNames) }
+      if (!cancelled) { setLogs(all); setNames(userNames); setLoaded(true) }
     }
 
     load()
     return () => { cancelled = true }
   }, [bookingId, booking, access, restricted, reloadKey])
 
+  useEffect(() => { if (loaded) onCount?.(logs.length) }, [loaded, logs.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (bare && !logs.length) {
+    return loaded ? <p className="px-1 text-sm text-gray-500">Zatiaľ žiadne záznamy.</p> : null
+  }
   if (!logs.length) return null
 
   return (
-    <div className="pt-4 mt-2 border-t border-[#eef3f6]">
-      <p className="text-[10px] text-[#9ab0ba] tracking-widest uppercase mb-1.5">
-        {vo ? 'História objednávky' : 'História rezervácie'}
-      </p>
+    <div className={bare
+      ? 'rounded-card bg-white border border-[#e0e8ec] px-4 py-3'
+      : 'pt-4 mt-2 border-t border-[#eef3f6]'}>
+      {!bare && (
+        <p className="text-[10px] text-[#9ab0ba] tracking-widest uppercase mb-1.5">
+          {vo ? 'História objednávky' : 'História rezervácie'}
+        </p>
+      )}
       <ul className="space-y-1">
         {logs.map(log => (
           <li key={log.id} className="text-[11px] leading-snug text-[#9ab0ba]">

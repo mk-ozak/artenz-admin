@@ -36,7 +36,8 @@ function MouseTip({ x, y, text }) {
 // ticket = model lístka do kuchyne (buildKitchenTicket) — prepočíta sa pri
 // každej zmene menu či počtov; reloadKey = receptúry načítať znova (po úprave
 // katalógu alebo receptúry z okna výberu).
-export default function IngredientCalcCard({ ticket, reloadKey }) {
+// hideTitle: bez sivého nadpisu (v detaile rezervácie je karta pod prepínačom Prehľadov)
+export default function IngredientCalcCard({ ticket, reloadKey, hideTitle = false }) {
   const [data, setData]   = useState(null)
   const [error, setError] = useState('')
   const [tip, setTip]     = useState(null)  // jedlá suroviny pri myši: { x, y, text }
@@ -95,9 +96,11 @@ export default function IngredientCalcCard({ ticket, reloadKey }) {
 
   return (
     <div className="rounded-card border border-[#e0e8ec] overflow-hidden bg-white">
-      <div className="px-4 py-2 bg-[#8fa6b2]">
-        <p className="text-[10px] font-bold uppercase tracking-[.16em] text-white">Kalkulácia surovín</p>
-      </div>
+      {!hideTitle && (
+        <div className="px-4 py-2 bg-[#8fa6b2]">
+          <p className="text-[10px] font-bold uppercase tracking-[.16em] text-white">Kalkulácia surovín</p>
+        </div>
+      )}
       <div className="px-4 py-2 bg-[#f4f7f9] border-b border-[#e0e8ec] flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
         <span className="text-[11px] font-bold uppercase tracking-wider text-[#5d7d8e]">Suroviny pre toto menu</span>
         <button

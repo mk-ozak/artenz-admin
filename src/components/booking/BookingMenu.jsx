@@ -6,6 +6,7 @@ import MenuEditor from '../menu/MenuEditor'
 import TimeSelect from '../TimeSelect'
 import VoiceMenuDialog from './VoiceMenuDialog'
 import VoiceMenuSummary from './VoiceMenuSummary'
+import { SectionBar } from './DetailSection'
 import {
   DRINKS_BLOCK, detailsFromRow, hiddenBlocksOf, kgText, menuSummaryConfig, rautKgValue, rautTotalOf, timeOf,
 } from '../../lib/menuSummary'
@@ -58,9 +59,12 @@ const computedInputCls = `w-full border border-field-locked-border rounded-lg px
 //   z ponuky, počty hostí, strava, čas a poznámky; bez akcií v hlavičke,
 //   bez množstiev rautu (kilá, gramáž, navyše/menej) a bez sumáru pre kuchyňu
 // onMenuChange: výbery menu pre rodiča (viď MenuEditor) — Vyúčtovanie v detaile
+// reportsTarget: blok Prehľady v detaile rezervácie (viď MenuEditor)
+// section: { open, onToggle, summary, summaryAlert } — zbaľovací blok detailu
+//   rezervácie (lišta DetailSection); bez neho hlavička MENU ako doteraz
 export default function BookingMenu({
   bookingId, editable, printSubtitle = '', ticketInfo, customerPrintTarget, vo = false, drinks = true,
-  customer = false, onGuestsChange, onMenuChange,
+  customer = false, onGuestsChange, onMenuChange, reportsTarget, section,
 }) {
   // Po hromadnej zmene (šablóna / reset) editor remountneme — načíta sa nanovo
   const [refreshKey, setRefreshKey] = useState(0)
@@ -581,70 +585,88 @@ export default function BookingMenu({
     setRefreshKey(k => k + 1)
   }
 
+  // Akcie v hlavičke MENU: šablóna a vymazanie len keď je menu vytvorené; nastavenia
+  // menu vždy pri úprave (tlač je v karte Sumár pre kuchyňu); zákazník nemá žiadne
+  // v nízkej lište zbaľovacieho bloku (detail rezervácie) menšie tlačidlá
+  const btnCls = section ? headerBtnCls.replace('w-9 h-9', 'w-8 h-8') : headerBtnCls
+  const headerActions = editable && !customer && (
+    <div className="flex items-center gap-1">
+      {menuCreated && (
+        <>
+          <button
+            type="button"
+            onClick={openVoice}
+            disabled={busy}
+            title="Nadiktovať do menu hlasom"
+            aria-label="Nadiktovať do menu hlasom"
+            className={btnCls}
+            style={{ color: '#ddeef6' }}
+          >
+            <IconMicrophone size={18} />
+          </button>
+          <button
+            type="button"
+            onClick={openTemplates}
+            disabled={busy}
+            title="Načítať šablónu / prázdne menu"
+            aria-label="Načítať šablónu / prázdne menu"
+            className={btnCls}
+            style={{ color: '#ddeef6' }}
+          >
+            <IconTemplate size={18} />
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            disabled={busy}
+            title={confirmReset ? 'Naozaj vymazať všetky položky?' : 'Vymazať všetky položky menu'}
+            aria-label="Vymazať všetky položky menu"
+            className={`${btnCls} ${confirmReset ? 'bg-red-600 hover:bg-red-700' : ''}`}
+            style={{ color: confirmReset ? '#fff' : '#ddeef6' }}
+          >
+            <IconEraser size={18} />
+          </button>
+        </>
+      )}
+      {!vo && (
+      <Link
+        to="/settings?tab=menu"
+        title="Nastavenia menu (kategórie a položky)"
+        aria-label="Nastavenia menu"
+        className={btnCls}
+        style={{ color: '#ddeef6' }}
+      >
+        <IconSettings size={18} />
+      </Link>
+      )}
+    </div>
+  )
+
   return (
     <div>
-      {/* Hlavička MENU vo farbe top baru, s akciami */}
+      {/* Hlavička MENU vo farbe top baru, s akciami; v detaile rezervácie
+          zbaľovacia lišta (akcie len pri otvorenom bloku) */}
+      {section ? (
+        <SectionBar
+          title="Menu"
+          summary={section.summary}
+          summaryAlert={section.summaryAlert}
+          open={section.open}
+          onToggle={section.onToggle}
+          actions={headerActions || null}
+        />
+      ) : (
       <div className="px-4 py-2.5 flex items-center justify-between gap-2 rounded-card"
            style={{ background: '#354d5d' }}>
         <p className="text-[13px] font-bold tracking-[.18em] uppercase" style={{ color: '#ddeef6' }}>
           Menu
         </p>
-        {/* Šablóna a vymazanie len keď je menu vytvorené; nastavenia menu vždy pri úprave
-            (tlač je v karte Sumár pre kuchyňu); zákazník nemá žiadne */}
-        {editable && !customer && (
-        <div className="flex items-center gap-1">
-          {menuCreated && (
-            <>
-              <button
-                type="button"
-                onClick={openVoice}
-                disabled={busy}
-                title="Nadiktovať do menu hlasom"
-                aria-label="Nadiktovať do menu hlasom"
-                className={headerBtnCls}
-                style={{ color: '#ddeef6' }}
-              >
-                <IconMicrophone size={18} />
-              </button>
-              <button
-                type="button"
-                onClick={openTemplates}
-                disabled={busy}
-                title="Načítať šablónu / prázdne menu"
-                aria-label="Načítať šablónu / prázdne menu"
-                className={headerBtnCls}
-                style={{ color: '#ddeef6' }}
-              >
-                <IconTemplate size={18} />
-              </button>
-              <button
-                type="button"
-                onClick={handleReset}
-                disabled={busy}
-                title={confirmReset ? 'Naozaj vymazať všetky položky?' : 'Vymazať všetky položky menu'}
-                aria-label="Vymazať všetky položky menu"
-                className={`${headerBtnCls} ${confirmReset ? 'bg-red-600 hover:bg-red-700' : ''}`}
-                style={{ color: confirmReset ? '#fff' : '#ddeef6' }}
-              >
-                <IconEraser size={18} />
-              </button>
-            </>
-          )}
-          {!vo && (
-          <Link
-            to="/settings?tab=menu"
-            title="Nastavenia menu (kategórie a položky)"
-            aria-label="Nastavenia menu"
-            className={headerBtnCls}
-            style={{ color: '#ddeef6' }}
-          >
-            <IconSettings size={18} />
-          </Link>
-          )}
-        </div>
-        )}
+        {headerActions}
       </div>
+      )}
 
+      {/* Obsah — v zbalenom bloku len skrytý (editor ostáva pripojený) */}
+      <div className={section && !section.open ? 'hidden' : ''}>
       {error && (
         <p className="mx-4 mt-3 text-sm text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">
           {error}
@@ -711,8 +733,10 @@ export default function BookingMenu({
           showIngredients={!vo && !customer}
           showKitchen={!customer}
           onMenuChange={onMenuChange}
+          reportsTarget={reportsTarget}
         />
       )}
+      </div>
 
       {/* Výber šablóny menu */}
       {showTemplates && (

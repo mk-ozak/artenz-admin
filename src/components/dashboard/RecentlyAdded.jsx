@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import { IconPlus } from '@tabler/icons-react'
 import { supabase } from '../../lib/supabase'
-import { useBookingsStore } from '../../store/bookings'
+import { useOpenBooking } from '../../hooks/useOpenBooking'
 import { formatDateSkYear, formatTimestampSkYear } from '../../utils/format'
 import { EVENT_LABEL } from '../../lib/eventTypes'
 
 // Sekcia „Posledné pridané" – 15 naposledy vytvorených rezervácií,
 // vpravo autor a dátum vzniku (ako dátum prijatia pri „Prijaté zálohy").
 export default function RecentlyAdded({ refreshKey }) {
-  const openEditById = useBookingsStore(s => s.openEditById)
+  // > 14 dní pred akciou modál, inak rovno detail rezervácie
+  const openBooking = useOpenBooking()
   const [rows, setRows] = useState([])
 
   useEffect(() => {
@@ -36,7 +37,7 @@ export default function RecentlyAdded({ refreshKey }) {
       <ul className="divide-y divide-[#e0f2ee]">
         {rows.map(r => (
           <li key={r.id}
-              onClick={() => openEditById(r.id)}
+              onClick={() => openBooking(r.id, r.date)}
               className="flex items-center gap-3 px-4 py-2.5 cursor-pointer hover:bg-[#e9f6f3] transition-colors">
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-[#1f4a45] truncate">
