@@ -71,12 +71,14 @@ function menuCountOf(row, booking) {
 
 // Vyúčtovanie akcie.
 //   booking — riadok bookings (počty hostí, estimated_price, zálohy, settlement)
-//   cold    — položky studenej kuchyne z menu: [{ id, label, qty, unit }]
+//   cold    — položky studenej kuchyne z menu: [{ id, label, qty, unit, listPrice }]
+//             (listPrice = cena z cenníka, viď selListPrice v lib/menuVariants)
 // Vracia riadky na zobrazenie a súčty:
 //   price      jednotková cena (Cena na osobu), null = nezadaná
 //   byKg       raut v kg — namiesto hostí jeden riadok (počet = Očakávaných hostí)
 //   guests     [{ key, label, factor, menuCount, count, overridden, unitPrice, sum }]
-//   cold       [{ id, label, qty, unit, unitPrice, sum }]  (unitPrice null = nezadaná)
+//   cold       [{ id, label, qty, unit, listPrice, overridden, unitPrice, sum }]
+//              (unitPrice null = cena nie je ani v cenníku, ani prepísaná)
 //   overhead   réžia € (null = nezadaná), extras [{ label, amount }]
 //   total, payments, paid, remaining (záporné = preplatok), missingPrice
 export function settlementOf(booking, cold = []) {
@@ -99,11 +101,16 @@ export function settlementOf(booking, cold = []) {
     })
     .filter(g => !g.optional || g.count !== 0 || g.menuCount !== 0)
 
+  // Cena studenej kuchyne: z cenníka (listPrice), prepis pre túto akciu
+  // v settlement.cold (rovnaký ako cenník = bez prepisu)
   const coldPrices = s.cold ?? {}
   const coldRows = cold.map(c => {
-    const raw = coldPrices[c.id]
-    const unitPrice = raw != null && raw !== '' ? Number(raw) : null
-    return { ...c, unitPrice, sum: round2((Number(c.qty) || 0) * (unitPrice ?? 0)) }
+    const raw        = coldPrices[c.id]
+    const listPrice  = c.listPrice != null ? Number(c.listPrice) : null
+    const overridden = raw != null && raw !== '' && Number(raw) !== listPrice
+    const unitPrice  = overridden ? Number(raw) : listPrice
+    return { ...c, listPrice, overridden, unitPrice,
+             sum: round2((Number(c.qty) || 0) * (unitPrice ?? 0)) }
   })
 
   const overhead = s.overhead != null && s.overhead !== '' ? Number(s.overhead) : null

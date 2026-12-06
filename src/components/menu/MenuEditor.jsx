@@ -15,7 +15,9 @@ import {
   buildKitchenTicket, buildRautLabels, buildSummaryTicket, downloadPng, renderKitchenA5, renderKitchenPng,
   renderKitchenTickets, renderRautLabels, renderSummaryTicket,
 } from '../../utils/kitchenTicket'
+import { COLD_BLOCK } from '../../lib/menuSummary'
 import TicketPreview from './TicketPreview'
+import ItemPriceDialog from './ItemPriceDialog'
 import MenuSettings from '../settings/MenuSettings'
 import IngredientCalcCard from './IngredientCalcCard'
 
@@ -43,7 +45,7 @@ function defaultQty(cat) {
 // Stĺpce výberu: k riadku sa doťahuje živý názov položky (+ nastavenie
 // variantov) a názov zvoleného variantu
 const SEL_COLS =
-  '*, menu_items(name, category_id, has_variants, variant_group_name), variant:menu_item_variants(name)'
+  '*, menu_items(name, category_id, has_variants, variant_group_name, price), variant:menu_item_variants(name)'
 
 // Stmavenie hex farby (×factor) — pásik vo výbere nech je výraznejší
 function darken(hex, f = 0.6) {
@@ -114,6 +116,8 @@ export default function MenuEditor({
   const [addingItem, setAddingItem]   = useState(false)
   // Náhľad lístka pre termotlačiareň { title, ticket, render, file }, null = zavretý
   const [ticketPreview, setTicketPreview] = useState(null)
+  // Nová položka studenej kuchyne čaká na cenu — okno ItemPriceDialog { cat, name }
+  const [pricePrompt, setPricePrompt] = useState(null)
 
   // Katalóg a výbery tohto menu (aj po návrate z nastavení kategórie —
   // názvy, varianty a porcie sa mohli zmeniť)
@@ -198,24 +202,30 @@ export default function MenuEditor({
   // Nová položka do katalógu (menu_items) pre práve otvorenú kategóriu.
   // Zaradí sa na koniec kategórie a hneď sa predvyberie do tohto menu,
   // ak to limit kategórie dovolí.
+  // Studená kuchyňa: položka vznikne až po zadaní ceny (okno ItemPriceDialog).
   async function addCatalogItem(e) {
     e.preventDefault()
     const name = newItemName.trim()
     if (!name || !pickerCat) return
+    if (pickerCat.block === COLD_BLOCK) { setPricePrompt({ cat: pickerCat, name }); return }
+    await createCatalogItem(pickerCat, name, null)
+  }
+
+  async function createCatalogItem(cat, name, price) {
     setAddingItem(true)
-    const catItems = items.filter(i => i.category_id === pickerCat.id)
+    const catItems = items.filter(i => i.category_id === cat.id)
     const position = Math.max(0, ...catItems.map(i => i.position)) + 1
     const { data, error } = await supabase
       .from('menu_items')
-      .insert({ category_id: pickerCat.id, name, position })
+      .insert({ category_id: cat.id, name, position, ...(price != null ? { price } : {}) })
       .select()
       .single()
     if (error) { setError(error.message); setAddingItem(false); return }
     setItems(is => [...is, data])
     setNewItemName('')
-    const limitFull = pickerCat.max_items != null &&
-      (selsByCat[pickerCat.id] ?? []).length >= pickerCat.max_items
-    if (!limitFull) await addItem(pickerCat, data)
+    const limitFull = cat.max_items != null &&
+      (selsByCat[cat.id] ?? []).length >= cat.max_items
+    if (!limitFull) await addItem(cat, data)
     setAddingItem(false)
   }
 
@@ -1130,6 +1140,20 @@ export default function MenuEditor({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Cena novej položky studenej kuchyne — povinná, Zrušiť = položka nevznikne */}
+      {pricePrompt && (
+        <ItemPriceDialog
+          name={pricePrompt.name}
+          unit={pricePrompt.cat.qty_unit}
+          busy={addingItem}
+          onConfirm={async price => {
+            await createCatalogItem(pricePrompt.cat, pricePrompt.name, price)
+            setPricePrompt(null)
+          }}
+          onCancel={() => setPricePrompt(null)}
+        />
       )}
     </>
   )

@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { parseAmount } from '../../lib/ingredients'
 import { buildMenuSections } from '../../lib/menuCalc'
 import { COLD_BLOCK, detailsFromRow, drinksOnOf, hiddenBlocksOf, menuSummaryConfig } from '../../lib/menuSummary'
-import { selLabel } from '../../lib/menuVariants'
+import { selLabel, selListPrice } from '../../lib/menuVariants'
 import { SETTLEMENT_METHOD_LABEL, eurText, settlementOf } from '../../lib/settlement'
 import { formatDateSkYear } from '../../utils/format'
 
@@ -117,10 +117,11 @@ export default function SettlementCard({ booking, menu, onPatch }) {
     })
     const sec = sections.find(s => s.block === COLD_BLOCK)
     return (sec?.items ?? []).map(({ sel, cat }) => ({
-      id:    sel.id,
-      label: selLabel(sel),
-      qty:   Number(sel.quantity) || 0,
-      unit:  cat.qty_unit || 'ks',
+      id:        sel.id,
+      label:     selLabel(sel),
+      qty:       Number(sel.quantity) || 0,
+      unit:      cat.qty_unit || 'ks',
+      listPrice: selListPrice(sel),
     }))
   }, [menu, booking])
 
@@ -154,12 +155,13 @@ export default function SettlementCard({ booking, menu, onPatch }) {
     savePart('counts', counts)
   }
 
-  // Cena položky studenej kuchyne — ceny už odobratých položiek sa zahodia
-  function saveColdPrice(id, n) {
+  // Prepis ceny studenej kuchyne pre túto akciu: rovnaká ako v cenníku (alebo
+  // prázdna) = späť na cenník; prepisy už odobratých položiek sa zahodia
+  function saveColdPrice(row, n) {
     const ids = new Set(cold.map(c => c.id))
     const prices = Object.fromEntries(Object.entries(data.cold ?? {}).filter(([k]) => ids.has(k)))
-    if (n == null) delete prices[id]
-    else prices[id] = n
+    if (n == null || n === row.listPrice) delete prices[row.id]
+    else prices[row.id] = n
     savePart('cold', prices)
   }
 
@@ -240,12 +242,33 @@ export default function SettlementCard({ booking, menu, onPatch }) {
           <p className="text-[11px] text-[#c53a3f]">Chýba jednotková cena (Cena na osobu).</p>
         )}
 
-        {/* Studená kuchyňa — počet z menu, cena za kus len pre túto akciu */}
+        {/* Studená kuchyňa — počet z menu, cena z cenníka (Nastavenia → Menu);
+            prepísaná platí len pre túto akciu */}
         {st.cold.length > 0 && (
           <>
             <SectionTitle>Studená kuchyňa</SectionTitle>
             {st.cold.map(c => (
-              <Row key={c.id} label={c.label} sum={c.sum}>
+              <Row
+                key={c.id}
+                label={c.label}
+                sum={c.sum}
+                hint={c.overridden ? (
+                  <span className="flex items-center gap-1 text-[10px] text-[#a87d20]">
+                    v cenníku {c.listPrice != null ? eurText(c.listPrice) : 'bez ceny'}
+                    <button
+                      type="button"
+                      onClick={() => saveColdPrice(c, null)}
+                      title="Vrátiť cenu z cenníka"
+                      aria-label="Vrátiť cenu z cenníka"
+                      className="p-0.5 rounded hover:bg-[#fff5e6]"
+                    >
+                      <IconArrowBackUp size={12} />
+                    </button>
+                  </span>
+                ) : c.listPrice == null && (
+                  <span className="block text-[10px] text-[#c53a3f]">bez ceny v cenníku</span>
+                )}
+              >
                 <span className="shrink-0 text-right text-sm text-[#6a8898] whitespace-nowrap">
                   {numText(c.qty)} {c.unit}
                 </span>
@@ -254,7 +277,8 @@ export default function SettlementCard({ booking, menu, onPatch }) {
                   label={`Cena — ${c.label}`}
                   value={c.unitPrice}
                   invalid={c.unitPrice == null}
-                  onCommit={n => saveColdPrice(c.id, n)}
+                  highlight={c.overridden}
+                  onCommit={n => saveColdPrice(c, n)}
                   className="w-[60px] shrink-0"
                 />
                 <span className="text-xs text-[#9ab0ba]">€</span>

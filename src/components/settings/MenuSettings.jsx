@@ -9,7 +9,9 @@ import { SortableContext, arrayMove, verticalListSortingStrategy } from '@dnd-ki
 import { supabase } from '../../lib/supabase'
 import { MENU_COLORS } from '../../lib/menuColors'
 import { fetchAllRows, normText } from '../../lib/ingredients'
+import { COLD_BLOCK } from '../../lib/menuSummary'
 import { exportMenuCatalog } from '../../utils/exportMenu'
+import ItemPriceDialog, { parsePrice } from '../menu/ItemPriceDialog'
 import BlurInput from './BlurInput'
 import RecipeModal from './RecipeModal'
 import { DragHandle, SortableRow } from './Sortable'
@@ -95,6 +97,41 @@ function ColorPicker({ value, onChange }) {
 // ostávajú nedotknuté. Hľadanie položky podľa názvu alebo variantu ako v surovinách.
 // categoryId = len táto kategória, rozbalená (okno výberu v menu → koliesko):
 //   bez hľadania, novej kategórie, mazania kategórie a exportu
+// Cena položky studenej kuchyne (cenník pre Vyúčtovanie) — ukladá sa pri
+// opustení poľa; cena je povinná, prázdna alebo neplatná sa vráti späť
+function PriceField({ value, unit, onSave }) {
+  const [draft, setDraft] = useState(null)   // null = pole sa neupravuje
+  const shown = draft ?? (value != null ? String(value).replace('.', ',') : '')
+  function commit() {
+    if (draft == null) return
+    const price = parsePrice(draft)
+    setDraft(null)
+    if (price == null || price === (value != null ? Number(value) : null)) return
+    onSave(price)
+  }
+  return (
+    <label
+      className="flex items-center gap-1 shrink-0 text-xs text-gray-400"
+      title="Cena za jednotku — ťahá sa do Vyúčtovania akcií"
+    >
+      <input
+        type="text"
+        inputMode="decimal"
+        value={shown}
+        placeholder="cena"
+        onFocus={e => { setDraft(shown); const el = e.target; setTimeout(() => el.select(), 0) }}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+        className={`w-16 border rounded-md px-1.5 py-1 text-sm text-right text-gray-800
+                    focus:outline-none focus:ring-2 focus:ring-indigo-500
+                    ${value == null ? 'border-[#e5484d] bg-[#fdecec] placeholder:text-[#e5484d]' : 'border-gray-200'}`}
+      />
+      € / {unit || 'ks'}
+    </label>
+  )
+}
+
 export default function MenuSettings({ categoryId = null }) {
   const [categories, setCategories] = useState([])
   const [items, setItems]           = useState([])
@@ -121,6 +158,9 @@ export default function MenuSettings({ categoryId = null }) {
   // a otvorené okno receptúry
   const [recipeStatus, setRecipeStatus] = useState({})
   const [recipeItemId, setRecipeItemId] = useState(null)
+  // Nová položka studenej kuchyne čaká na cenu — okno ItemPriceDialog { cat, name }
+  const [pricePrompt, setPricePrompt] = useState(null)
+  const [addingItem, setAddingItem]   = useState(false)
 
   async function handleExport() {
     setExportErr('')
@@ -264,17 +304,25 @@ export default function MenuSettings({ categoryId = null }) {
 
   // ---- položky ----
 
+  // Studená kuchyňa: položka vznikne až po zadaní ceny (okno ItemPriceDialog)
   async function addItem(e, cat) {
     e.preventDefault()
     const name = newItemName.trim()
     if (!name) return
+    if (cat.block === COLD_BLOCK) { setPricePrompt({ cat, name }); return }
+    await insertItem(cat, name, null)
+  }
+
+  async function insertItem(cat, name, price) {
+    setAddingItem(true)
     const catItems = items.filter(i => i.category_id === cat.id)
     const position = Math.max(0, ...catItems.map(i => i.position)) + 1
     const { data, error } = await supabase
       .from('menu_items')
-      .insert({ category_id: cat.id, name, position })
+      .insert({ category_id: cat.id, name, position, ...(price != null ? { price } : {}) })
       .select()
       .single()
+    setAddingItem(false)
     if (error) { setError(error.message); return }
     setItems(is => [...is, data])
     setNewItemName('')
@@ -627,6 +675,17 @@ export default function MenuSettings({ categoryId = null }) {
                                         className="flex-1 min-w-[160px] text-gray-800"
                                       />
 
+                                      {/* Cena — len studená kuchyňa (cenník pre Vyúčtovanie) */}
+                                      {cat.block === COLD_BLOCK && (
+                                        <PriceField
+                                          value={item.price}
+                                          unit={cat.qty_unit}
+                                          onSave={price =>
+                                            patch('menu_items', item.id, { price }, () =>
+                                              setItems(is => is.map(i => i.id === item.id ? { ...i, price } : i)))}
+                                        />
+                                      )}
+
                                       <button
                                         onClick={() => toggleVariants(item)}
                                         title="Varianty položky — podkategória s možnosťami (napr. Náplň, Obal)"
@@ -899,6 +958,21 @@ export default function MenuSettings({ categoryId = null }) {
           document.body,
         )
       })()}
+
+      {/* Cena novej položky studenej kuchyne — povinná, Zrušiť = položka nevznikne */}
+      {pricePrompt && createPortal(
+        <ItemPriceDialog
+          name={pricePrompt.name}
+          unit={pricePrompt.cat.qty_unit}
+          busy={addingItem}
+          onConfirm={async price => {
+            await insertItem(pricePrompt.cat, pricePrompt.name, price)
+            setPricePrompt(null)
+          }}
+          onCancel={() => setPricePrompt(null)}
+        />,
+        document.body,
+      )}
     </div>
   )
 }

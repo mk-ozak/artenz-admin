@@ -21,6 +21,14 @@ export const selCatId = sel => (sel.frozen_at ? sel.category_id : sel.menu_items
 export const selVariantName = sel =>
   (sel.frozen_at ? sel.variant_name : sel.variant?.name ?? sel.variant_name) ?? null
 
+// Cena položky z cenníka (menu_items.price, studená kuchyňa) — zamrazený výber
+// (akcia prebehla) cenu v čase akcie (item_price); starý zamrazený výber, ktorý
+// ju ešte nemá, aktuálnu z cenníka. null = cena nie je zadaná.
+export function selListPrice(sel) {
+  const p = (sel.frozen_at ? sel.item_price : null) ?? sel.menu_items?.price
+  return p != null && p !== '' ? Number(p) : null
+}
+
 // Celý text položky do výstupov: „Bravčová panenka plnená – oštiepok"
 export function selLabel(sel) {
   const v = selVariantName(sel)
