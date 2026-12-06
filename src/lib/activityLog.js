@@ -95,7 +95,9 @@ function settlementText(v) {
   const cold = Object.values(v.cold ?? {})
   if (cold.length) parts.push(`studená kuchyňa: ${cold.length} ${cold.length === 1 ? 'cena' : cold.length < 5 ? 'ceny' : 'cien'}`)
   if (v.overhead != null) parts.push(`réžia ${v.overhead} €`)
-  for (const e of Array.isArray(v.extras) ? v.extras : []) parts.push(`${e.label} ${e.amount} €`)
+  for (const e of Array.isArray(v.extras) ? v.extras : []) {
+    parts.push(e.price != null ? `${e.label} ${e.qty ?? 1} × ${e.price} €` : `${e.label} ${e.amount} €`)
+  }
   return parts.length ? parts.join(', ') : '—'
 }
 

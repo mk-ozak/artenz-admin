@@ -206,6 +206,7 @@ const SETTLEMENT_CSS = `
   .bill td { padding: 6px 0; border-bottom: 1px solid #e0e8ec; vertical-align: top; }
   .bill .d { color: #5d7d8e; white-space: nowrap; padding: 6px 14px; text-align: right; }
   .bill .s { text-align: right; font-weight: 700; white-space: nowrap; width: 1%; }
+  .bill tr.minor td { font-size: 11px; color: #5d7d8e; font-weight: 400; padding-top: 3px; padding-bottom: 3px; }
   .bill tr.total td { font-size: 15px; font-weight: 800; border-bottom: none; padding-top: 10px; }
   .bill tr.dep td { color: #5d7d8e; font-weight: 400; border-bottom: none; padding: 2px 0; }
   .rest { display: flex; justify-content: space-between; gap: 12px; border-top: 2px solid #1a2830;
@@ -222,7 +223,7 @@ const SETTLEMENT_CSS = `
 `
 
 export function settlementA4Html(doc, printedAt = new Date()) {
-  const rows = doc.lines.map(l => `<tr><td>${esc(l.label)}</td><td class="d">${esc(l.detail)}</td>` +
+  const rows = doc.lines.map(l => `<tr${l.minor ? ' class="minor"' : ''}><td>${esc(l.label)}</td><td class="d">${esc(l.detail)}</td>` +
     `<td class="s">${esc(eurText(l.sum))}</td></tr>`).join('')
   const deps = doc.payments.map(p => `<tr class="dep"><td colspan="2">Záloha ${esc(p.date)}</td>` +
     `<td class="s">−${esc(eurText(p.amount))}</td></tr>`).join('')

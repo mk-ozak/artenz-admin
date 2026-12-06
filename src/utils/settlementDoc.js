@@ -117,6 +117,16 @@ function paint(ctx, doc, logo, draw) {
   // Riadky: názov (môže sa zalomiť) a pod ním „45 × 25 €", vpravo suma
   const SUM_W = 220
   for (const l of doc.lines) {
+    // vedľajší riadok (Deti bez jedla × 0 €): menším písmom, sivo, v jednom riadku
+    if (l.minor) {
+      y += 40
+      font(400, 26)
+      text(`${l.label} · ${l.detail}`, PAD, y, C.muted)
+      text(eurText(l.sum), W - PAD, y, C.muted, 'right')
+      y += 18
+      rule(y)
+      continue
+    }
     y += 48
     font(600, 32)
     const label = wrap(ctx, l.label, W - 2 * PAD - SUM_W - 24)

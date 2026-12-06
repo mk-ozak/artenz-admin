@@ -58,7 +58,8 @@ const GUEST_ROWS = [
     fromMenu: b => (menuGuestsMode(b) === 'raut' ? Number(b.raut_extra) || 0 : 0) },
   { key: 'kidsMeal',     label: 'Deti s jedlom',     factor: KIDS_PRICE_FACTOR,
     fromMenu: b => Number(b.guests_kids_meal) || 0 },
-  // Deti bez jedla a Dospelí bez jedla sa do vyúčtovania nedávajú (user 5. 12. 2026)
+  // Dospelí bez jedla sa do vyúčtovania nedávajú (user 5. 12. 2026); Deti bez
+  // jedla len ako informačný riadok × 0 € (kidsNoMeal, user 6. 12. 2026)
 ]
 
 // Raut v kg: jeden riadok; počet = Očakávaných hostí (pred akciou ho trigger
@@ -83,7 +84,9 @@ function menuCountOf(row, booking) {
 //   guests     [{ key, label, factor, menuCount, count, overridden, unitPrice, sum }]
 //   cold       [{ id, label, qty, unit, listPrice, overridden, unitPrice, sum }]
 //              (unitPrice null = cena nie je ani v cenníku, ani prepísaná)
-//   overhead   réžia € (null = nezadaná), extras [{ label, amount }]
+//   kidsNoMeal deti bez jedla z menu — len na zobrazenie (× 0 €), pri raute v kg 0
+//   overhead   réžia € (null = nezadaná)
+//   extras     ďalšie položky [{ label, qty, price, sum }] (mínusová cena = zľava)
 //   total, payments, paid, remaining (záporné = preplatok), missingPrice,
 //   missingColdPrice (položka studenej kuchyne bez ceny)
 export function settlementOf(booking, cold = []) {
@@ -118,21 +121,22 @@ export function settlementOf(booking, cold = []) {
              sum: round2((Number(c.qty) || 0) * (unitPrice ?? 0)) }
   })
 
+  const kidsNoMeal = byKg || !booking?.menu_created ? 0 : Number(booking.guests_kids_no_meal) || 0
+
   const overhead = s.overhead != null && s.overhead !== '' ? Number(s.overhead) : null
-  const extras   = (Array.isArray(s.extras) ? s.extras : [])
-    .filter(e => e && String(e.label ?? '').trim() !== '' && Number.isFinite(Number(e.amount)))
+  const extras   = extrasOf(s)
 
   const total = round2(
     guests.reduce((t, g) => t + g.sum, 0)
     + coldRows.reduce((t, c) => t + c.sum, 0)
     + (overhead ?? 0)
-    + extras.reduce((t, e) => t + Number(e.amount), 0)
+    + extras.reduce((t, e) => t + e.sum, 0)
   )
   const payments = Array.isArray(booking?.deposit_payments) ? booking.deposit_payments : []
   const paid     = paidDepositsOf(payments)
 
   return {
-    price, byKg, guests, cold: coldRows, overhead, extras,
+    price, byKg, guests, kidsNoMeal, cold: coldRows, overhead, extras,
     total, payments, paid,
     remaining: round2(total - paid),
     missingPrice: !(price > 0),
@@ -140,23 +144,43 @@ export function settlementOf(booking, cold = []) {
   }
 }
 
+// Ďalšie položky (settlement.extras): množstvo × jednotková cena. Staršie
+// položky mali len sumu { label, amount } → 1 × amount.
+export function extrasOf(settlement) {
+  const list = Array.isArray(settlement?.extras) ? settlement.extras : []
+  return list
+    .map(e => {
+      const qty   = e?.qty != null && e.qty !== '' ? Number(e.qty) : 1
+      const price = Number(e?.price ?? e?.amount)
+      return { label: String(e?.label ?? '').trim(), qty, price, sum: round2(qty * price) }
+    })
+    .filter(e => e.label !== '' && Number.isFinite(e.qty) && Number.isFinite(e.price))
+}
+
 // Počet do textu: 2.5 → „2,5"
 const qtyText = v => String(v).replace('.', ',')
 
 // Riadky vyúčtovania pre zákazníka (SMS, PNG, tlač A4) z výsledku settlementOf:
-// len riadky s počtom alebo sumou → [{ label, detail, sum }]
-//   detail „45 × 25 €" / „30 ks × 1,20 €", pri réžii a položkách prázdny
+// len riadky s počtom alebo sumou → [{ label, detail, sum, minor }]
+//   detail „45 × 25 €" / „30 ks × 1,20 €", pri réžii prázdny
+//   minor  vedľajší riadok menším písmom (Deti bez jedla × 0 €)
 export function settlementLines(st) {
   const lines = []
   for (const g of st.guests) {
-    if (!g.count) continue
-    lines.push({ label: g.label, detail: `${qtyText(g.count)} × ${eurText(g.unitPrice)}`, sum: g.sum })
+    if (g.count) {
+      lines.push({ label: g.label, detail: `${qtyText(g.count)} × ${eurText(g.unitPrice)}`, sum: g.sum })
+    }
+    if (g.key === 'kidsMeal' && st.kidsNoMeal) {
+      lines.push({ label: 'Deti bez jedla', detail: `${qtyText(st.kidsNoMeal)} × 0 €`, sum: 0, minor: true })
+    }
   }
   for (const c of st.cold) {
     if (!c.qty) continue
     lines.push({ label: c.label, detail: `${qtyText(c.qty)} ${c.unit} × ${eurText(c.unitPrice ?? 0)}`, sum: c.sum })
   }
   if (st.overhead) lines.push({ label: 'Réžia', detail: '', sum: st.overhead })
-  for (const e of st.extras) lines.push({ label: String(e.label).trim(), detail: '', sum: Number(e.amount) })
+  for (const e of st.extras) {
+    lines.push({ label: e.label, detail: `${qtyText(e.qty)} × ${eurText(e.price)}`, sum: e.sum })
+  }
   return lines
 }

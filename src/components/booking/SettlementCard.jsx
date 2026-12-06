@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import {
   IconArrowBackUp, IconLoader2, IconMessage, IconPhoto, IconPlus, IconPrinter, IconX,
 } from '@tabler/icons-react'
@@ -98,8 +98,9 @@ const SectionTitle = ({ children }) => (
 )
 
 // Blok „Vyúčtovanie" v detaile rezervácie (admin, nie objednávka VO).
-// Rozpis účtu podľa menu: hostia × jednotková cena (deti s jedlom × 0,7),
-// studená kuchyňa s cenou zadanou tu, réžia, ďalšie položky; odpočet
+// Rozpis účtu podľa menu: hostia × jednotková cena (deti s jedlom × 0,7,
+// deti bez jedla informačne × 0 €), studená kuchyňa s cenou z cenníka,
+// réžia, ďalšie položky (množstvo × jednotková cena); odpočet
 // zaplatených záloh a zvyšok na doplatenie. Výpočet: settlementOf (lib/settlement).
 //   booking — riadok bookings (detail ho drží v stave)
 //   menu    — { categories, selections } z MenuEditoru (null = menu nie je načítané)
@@ -115,7 +116,8 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
   const [busy, setBusy]     = useState(null)     // 'png' | 'a4'
   const [adding, setAdding] = useState(false)
   const [newLabel, setNewLabel]   = useState('')
-  const [newAmount, setNewAmount] = useState('')
+  const [newQty, setNewQty]       = useState('1')
+  const [newPrice, setNewPrice]   = useState('')
 
   // Položky studenej kuchyne z menu — rovnaké sekcie ako kalkulácia (zamrazené
   // menu minulej akcie aj skryté bloky rieši buildMenuSections)
@@ -179,19 +181,31 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
     savePart('cold', prices)
   }
 
-  const extras = Array.isArray(data.extras) ? data.extras : []
-  const addAmount = parseEur(newAmount)
-  const canAdd = newLabel.trim() !== '' && addAmount != null && addAmount !== 0
+  // Ďalšie položky: množstvo × jednotková cena (mínusová cena = zľava).
+  // Ukladajú sa v tvare { label, qty, price } (staršie { label, amount }
+  // prevedie extrasOf na 1 × amount a pri prvej zmene sa prepíšu).
+  const extras    = st.extras
+  const plain     = list => list.map(({ label, qty, price }) => ({ label, qty, price }))
+  const addQty    = parseEur(newQty)
+  const addPrice  = parseEur(newPrice)
+  const addValid  = addQty != null && addQty > 0 && addPrice != null && addPrice !== 0
+  const canAdd    = newLabel.trim() !== '' && addValid
 
-  function addExtra() {
-    if (!canAdd) return
-    savePart('extras', [...extras, { label: newLabel.trim(), amount: addAmount }])
+  function resetAdd() {
     setNewLabel('')
-    setNewAmount('')
+    setNewQty('1')
+    setNewPrice('')
     setAdding(false)
   }
 
-  const removeExtra = i => savePart('extras', extras.filter((_, idx) => idx !== i))
+  function addExtra() {
+    if (!canAdd) return
+    savePart('extras', [...plain(extras), { label: newLabel.trim(), qty: addQty, price: addPrice }])
+    resetAdd()
+  }
+
+  const saveExtra   = (i, patch) => savePart('extras', plain(extras.map((e, idx) => (idx === i ? { ...e, ...patch } : e))))
+  const removeExtra = i => savePart('extras', plain(extras.filter((_, idx) => idx !== i)))
 
   const depositAgreed = booking.deposit_amount != null ? Number(booking.deposit_amount) : null
 
@@ -253,50 +267,62 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
           // plnú cenu (dospelí, raut) zadáva admin, cena detí je odvodená
           const paying = g.factor === 1
           return (
-            <Row
-              key={g.key}
-              label={g.label}
-              sum={g.sum}
-              hint={g.overridden && (
-                <span className="flex items-center gap-1 text-[10px] text-[#a87d20]">
-                  v menu {g.menuCount}
-                  <button
-                    type="button"
-                    onClick={() => saveCount(g, null)}
-                    title="Vrátiť počet z menu"
-                    aria-label="Vrátiť počet z menu"
-                    className="p-0.5 rounded hover:bg-[#fff5e6]"
-                  >
-                    <IconArrowBackUp size={12} />
-                  </button>
-                </span>
-              )}
-            >
-              <NumField
-                label={`Počet — ${g.label}`}
-                value={g.count}
-                integer
-                negative={g.key === 'rautExtra'}
-                highlight={g.overridden}
-                onCommit={n => saveCount(g, n)}
-                className="w-11 shrink-0"
-              />
-              <span className="text-xs text-[#9ab0ba]">×</span>
-              {paying ? (
+            <Fragment key={g.key}>
+              <Row
+                label={g.label}
+                sum={g.sum}
+                hint={g.overridden && (
+                  <span className="flex items-center gap-1 text-[10px] text-[#a87d20]">
+                    v menu {g.menuCount}
+                    <button
+                      type="button"
+                      onClick={() => saveCount(g, null)}
+                      title="Vrátiť počet z menu"
+                      aria-label="Vrátiť počet z menu"
+                      className="p-0.5 rounded hover:bg-[#fff5e6]"
+                    >
+                      <IconArrowBackUp size={12} />
+                    </button>
+                  </span>
+                )}
+              >
                 <NumField
-                  label="Jednotková cena"
-                  value={st.price}
-                  invalid={st.missingPrice}
-                  onCommit={n => save('estimated_price', n)}
-                  className="w-[60px] shrink-0"
+                  label={`Počet — ${g.label}`}
+                  value={g.count}
+                  integer
+                  negative={g.key === 'rautExtra'}
+                  highlight={g.overridden}
+                  onCommit={n => saveCount(g, n)}
+                  className="w-11 shrink-0"
                 />
-              ) : (
-                <span className="w-[60px] shrink-0 text-right text-sm text-[#6a8898]">
-                  {priceText(g.unitPrice)}
-                </span>
+                <span className="text-xs text-[#9ab0ba]">×</span>
+                {paying ? (
+                  <NumField
+                    label="Jednotková cena"
+                    value={st.price}
+                    invalid={st.missingPrice}
+                    onCommit={n => save('estimated_price', n)}
+                    className="w-[60px] shrink-0"
+                  />
+                ) : (
+                  <span className="w-[60px] shrink-0 text-right text-sm text-[#6a8898]">
+                    {priceText(g.unitPrice)}
+                  </span>
+                )}
+                <span className="text-xs text-[#9ab0ba]">€</span>
+              </Row>
+              {/* Deti bez jedla — len informačne, menším písmom a za 0 € */}
+              {g.key === 'kidsMeal' && st.kidsNoMeal > 0 && (
+                <div className="flex items-center gap-1.5 -mt-0.5 pb-1 text-[11px] text-[#9ab0ba]">
+                  <span className="flex-1 min-w-0">Deti bez jedla</span>
+                  <span className="w-11 shrink-0 text-right pr-[7px]">{st.kidsNoMeal}</span>
+                  <span>×</span>
+                  <span className="w-[60px] shrink-0 text-right pr-[7px]">0</span>
+                  <span>€</span>
+                  <span className="w-[68px] shrink-0 text-right">0 €</span>
+                </div>
               )}
-              <span className="text-xs text-[#9ab0ba]">€</span>
-            </Row>
+            </Fragment>
           )
         })}
         {st.missingPrice && (
@@ -360,51 +386,85 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
           <span className="text-xs text-[#9ab0ba]">€</span>
         </Row>
         {extras.map((e, i) => (
-          <Row key={`${e.label}-${i}`} label={e.label} sum={Number(e.amount)} onRemove={() => removeExtra(i)} />
+          <Row key={`${e.label}-${i}`} label={e.label} sum={e.sum} onRemove={() => removeExtra(i)}>
+            <NumField
+              label={`Množstvo — ${e.label}`}
+              value={e.qty}
+              onCommit={n => { if (n != null && n > 0) saveExtra(i, { qty: n }) }}
+              className="w-11 shrink-0"
+            />
+            <span className="text-xs text-[#9ab0ba]">×</span>
+            <NumField
+              label={`Jednotková cena — ${e.label}`}
+              value={e.price}
+              negative
+              onCommit={n => { if (n != null && n !== 0) saveExtra(i, { price: n }) }}
+              className="w-[60px] shrink-0"
+            />
+            <span className="text-xs text-[#9ab0ba]">€</span>
+          </Row>
         ))}
 
         {adding ? (
-          <div className="flex items-center gap-1.5 py-1">
+          <div className="py-1 space-y-1.5">
             <input
               autoFocus
               type="text"
               value={newLabel}
               onChange={e => setNewLabel(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') addExtra() }}
-              placeholder="Názov (napr. Bar, Zľava)"
-              className="flex-1 min-w-0 border border-gray-300 rounded-md px-2 py-1 text-sm
+              placeholder="Názov (napr. Víno, Zľava)"
+              className="w-full border border-gray-300 rounded-md px-2 py-1 text-sm
                          focus:outline-none focus:ring-2 focus:ring-[#4cbfb3]"
             />
-            <input
-              type="text"
-              inputMode="decimal"
-              value={newAmount}
-              onChange={e => setNewAmount(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') addExtra() }}
-              placeholder="€"
-              aria-label="Suma položky (mínus = zľava)"
-              className="w-[76px] shrink-0 border border-gray-300 rounded-md px-1.5 py-1 text-sm text-right
-                         focus:outline-none focus:ring-2 focus:ring-[#4cbfb3]"
-            />
-            <button
-              type="button"
-              onClick={addExtra}
-              disabled={!canAdd}
-              className="shrink-0 px-2.5 py-1 rounded-md text-xs font-bold transition-opacity
-                         hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
-              style={{ background: '#4cbfb3', color: '#0a2d2a' }}
-            >
-              Pridať
-            </button>
-            <button
-              type="button"
-              onClick={() => { setAdding(false); setNewLabel(''); setNewAmount('') }}
-              title="Zrušiť"
-              aria-label="Zrušiť"
-              className="-mr-1 p-1 rounded text-gray-400 hover:text-gray-700 transition-colors"
-            >
-              <IconX size={15} />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                inputMode="decimal"
+                value={newQty}
+                onChange={e => setNewQty(e.target.value)}
+                onFocus={e => e.target.select()}
+                onKeyDown={e => { if (e.key === 'Enter') addExtra() }}
+                aria-label="Množstvo"
+                className="w-11 shrink-0 border border-gray-300 rounded-md px-1.5 py-1 text-sm text-right
+                           focus:outline-none focus:ring-2 focus:ring-[#4cbfb3]"
+              />
+              <span className="text-xs text-[#9ab0ba]">×</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={newPrice}
+                onChange={e => setNewPrice(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') addExtra() }}
+                placeholder="cena"
+                aria-label="Jednotková cena (mínus = zľava)"
+                className="w-[60px] shrink-0 border border-gray-300 rounded-md px-1.5 py-1 text-sm text-right
+                           focus:outline-none focus:ring-2 focus:ring-[#4cbfb3]"
+              />
+              <span className="text-xs text-[#9ab0ba]">€</span>
+              <span className="flex-1 min-w-0 text-right text-sm font-semibold text-[#1a2830]">
+                {addValid ? eurText(Math.round(addQty * addPrice * 100) / 100) : ''}
+              </span>
+              <button
+                type="button"
+                onClick={addExtra}
+                disabled={!canAdd}
+                className="shrink-0 px-2.5 py-1 rounded-md text-xs font-bold transition-opacity
+                           hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ background: '#4cbfb3', color: '#0a2d2a' }}
+              >
+                Pridať
+              </button>
+              <button
+                type="button"
+                onClick={resetAdd}
+                title="Zrušiť"
+                aria-label="Zrušiť"
+                className="-mr-1 p-1 rounded text-gray-400 hover:text-gray-700 transition-colors"
+              >
+                <IconX size={15} />
+              </button>
+            </div>
           </div>
         ) : (
           <button
@@ -416,7 +476,7 @@ export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
           </button>
         )}
         {adding && (
-          <p className="text-[10px] text-[#9ab0ba]">Zľavu zadaj s mínusom, napr. -50.</p>
+          <p className="text-[10px] text-[#9ab0ba]">Zľavu zadaj s mínusovou cenou, napr. 1 × -50.</p>
         )}
 
         {/* Spolu, zálohy, doplatok */}
