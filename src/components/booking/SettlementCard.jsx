@@ -1,12 +1,21 @@
 import { useMemo, useState } from 'react'
-import { IconArrowBackUp, IconPlus, IconX } from '@tabler/icons-react'
+import {
+  IconArrowBackUp, IconLoader2, IconMessage, IconPhoto, IconPlus, IconPrinter, IconX,
+} from '@tabler/icons-react'
 import { supabase } from '../../lib/supabase'
 import { parseAmount } from '../../lib/ingredients'
 import { buildMenuSections } from '../../lib/menuCalc'
 import { COLD_BLOCK, detailsFromRow, drinksOnOf, hiddenBlocksOf, menuSummaryConfig } from '../../lib/menuSummary'
 import { selLabel, selListPrice } from '../../lib/menuVariants'
 import { SETTLEMENT_METHOD_LABEL, eurText, settlementOf } from '../../lib/settlement'
+import { EVENT_LABEL } from '../../lib/eventTypes'
+import { HALL_LABEL } from '../../lib/activityLog'
+import { cleanPhone, settlementSmsText } from '../../lib/sms'
 import { formatDateSkYear } from '../../utils/format'
+import { downloadPng } from '../../utils/kitchenTicket'
+import { renderSettlementPng, settlementDocOf } from '../../utils/settlementDoc'
+import { settlementA4Html } from '../../utils/a4Print'
+import SmsDialog from '../SmsDialog'
 
 // Číslo do poľa: 17.5 → „17,5", prázdne → ''
 const numText = v => (v == null || v === '' ? '' : String(v).replace('.', ','))
@@ -95,10 +104,15 @@ const SectionTitle = ({ children }) => (
 //   booking — riadok bookings (detail ho drží v stave)
 //   menu    — { categories, selections } z MenuEditoru (null = menu nie je načítané)
 //   onPatch(patch) — zlúčenie zmeneného stĺpca do stavu detailu
+//   onSmsSent() — odišla SMS (detail obnoví Históriu rezervácie)
 // Ukladá sa hneď: jednotková cena do estimated_price (Cena na osobu),
 // ostatné do bookings.settlement. Menu, lístky ani Očakávaných hostí nemení.
-export default function SettlementCard({ booking, menu, onPatch }) {
+// Pre zákazníka: ODOSLAŤ SMS (rozpis, dlhý sa delí na viac správ), PNG a tlač
+// A4 (s QR kódom na doplatok) — len keď majú všetky riadky cenu.
+export default function SettlementCard({ booking, menu, onPatch, onSmsSent }) {
   const [error, setError]   = useState('')
+  const [smsText, setSmsText] = useState(null)   // otvorené okno SMS
+  const [busy, setBusy]     = useState(null)     // 'png' | 'a4'
   const [adding, setAdding] = useState(false)
   const [newLabel, setNewLabel]   = useState('')
   const [newAmount, setNewAmount] = useState('')
@@ -180,6 +194,53 @@ export default function SettlementCard({ booking, menu, onPatch }) {
   const removeExtra = i => savePart('extras', extras.filter((_, idx) => idx !== i))
 
   const depositAgreed = booking.deposit_amount != null ? Number(booking.deposit_amount) : null
+
+  // ── Výstupy pre zákazníka (SMS, PNG, A4) ──
+  const typeLabel = EVENT_LABEL[booking.event_type] ?? booking.event_type ?? 'Akcia'
+  const hallLabel = HALL_LABEL[booking.hall] ?? booking.hall
+  const phone     = cleanPhone(booking.customer_phone)
+  // bez ceny by rozpis klamal; počas načítania menu chýba studená kuchyňa
+  const missing   = st.missingPrice || st.missingColdPrice
+  const blocked   = missing || (booking.menu_created && !menu)
+
+  const openSms = () => setSmsText(settlementSmsText({ typeLabel, dateISO: booking.date, hallLabel, st }))
+  const docOf   = () => settlementDocOf({ booking, st, typeLabel, hallLabel })
+
+  async function makePng() {
+    setBusy('png')
+    setError('')
+    try {
+      downloadPng(await renderSettlementPng(await docOf()), `${booking.date}_vyuctovanie.png`)
+    } catch (e) {
+      setError(`PNG sa nepodarilo vytvoriť: ${e.message}`)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // Okno tlače sa otvorí hneď pri ťuknutí (po await by ho prehliadač
+  // zablokoval), obsah sa doň zapíše po vytvorení QR kódu
+  async function printA4() {
+    const win = window.open('', '_blank')
+    if (!win) { setError('Prehliadač zablokoval okno tlače.'); return }
+    win.document.write('<p style="font-family:sans-serif;padding:24px;color:#5d7d8e">Pripravujem…</p>')
+    win.document.close()
+    setBusy('a4')
+    setError('')
+    try {
+      const html = settlementA4Html(await docOf())
+      win.document.open()
+      win.document.write(html)
+      win.document.close()
+      win.focus()
+      win.print()
+    } catch (e) {
+      win.close()
+      setError(`Tlač sa nepodarila: ${e.message}`)
+    } finally {
+      setBusy(null)
+    }
+  }
 
   return (
     <div className="rounded-card bg-white border border-[#e0e8ec] overflow-hidden">
@@ -402,12 +463,72 @@ export default function SettlementCard({ booking, menu, onPatch }) {
           )}
         </div>
 
+        {/* Pre zákazníka: SMS (najväčšie), PNG, tlač A4 */}
+        <div className="mt-4 space-y-2">
+          {missing && (
+            <p className="text-[11px] text-[#c53a3f]">
+              Doplň chýbajúce ceny — potom sa vyúčtovanie dá poslať aj vytlačiť.
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={openSms}
+            disabled={blocked || !phone}
+            className="w-full py-3.5 rounded-lg flex items-center justify-center gap-2 text-sm font-bold
+                       tracking-wide transition-opacity hover:opacity-90 disabled:opacity-40
+                       disabled:cursor-not-allowed"
+            style={{ background: '#4cbfb3', color: '#0a2d2a' }}
+          >
+            <IconMessage size={18} />
+            ODOSLAŤ SMS
+          </button>
+          {!phone && (
+            <p className="text-[11px] text-[#9ab0ba]">Rezervácia nemá telefónne číslo — SMS sa nedá poslať.</p>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { key: 'png', label: 'Vytvoriť PNG', Icon: IconPhoto,   onClick: makePng,
+                title: 'Vyúčtovanie ako obrázok (stiahne sa)' },
+              { key: 'a4',  label: 'Tlač A4',      Icon: IconPrinter, onClick: printA4,
+                title: 'Vyúčtovanie na A4 (tlačiareň alebo PDF)' },
+            ].map(({ key, label, Icon, onClick, title }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={onClick}
+                disabled={blocked || busy != null}
+                title={title}
+                className="h-10 rounded-lg border border-[#d5e2e9] bg-white text-[#3a5160] text-xs font-bold
+                           flex items-center justify-center gap-1.5 transition-colors hover:bg-[#eaf4f2]
+                           disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {busy === key ? <IconLoader2 size={16} className="animate-spin" /> : <Icon size={16} />}
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {error && (
           <p className="mt-3 text-sm text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">
             {error}
           </p>
         )}
       </div>
+
+      {smsText != null && (
+        <SmsDialog
+          title="SMS s vyúčtovaním"
+          phone={phone}
+          text={smsText}
+          bookingId={booking.id}
+          customerName={booking.customer_name}
+          kind="settlement"
+          split
+          onClose={() => setSmsText(null)}
+          onSent={() => onSmsSent?.()}
+        />
+      )}
     </div>
   )
 }

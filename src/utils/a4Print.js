@@ -2,8 +2,12 @@
 // z modelu buildDaySummary (utils/kitchenTicket) a KALKULÁCIA SUROVÍN
 // z modelu buildIngredientSummary (lib/ingredientCalc). Spoločná hlavička,
 // zoznam akcií, sekcie v dvoch stĺpcoch a „Vytlačené".
+// VYÚČTOVANIE akcie pre zákazníka z modelu settlementDocOf (utils/settlementDoc).
 import { DAYS_LONG, DAYS_SHORT } from './format'
 import { rautBox } from './kitchenTicket'
+import { eurText } from '../lib/settlement'
+import { qrSvg } from '../lib/payment'
+import { PAY_INTRO } from './settlementDoc'
 
 const esc = s => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -190,4 +194,58 @@ ${eventsTable(events)}
 ${groups ? `<div class="cols">${groups}</div>` : ''}
 ${missing}${check}${empty}`
   return a4Page('Kalkulácia surovín', INGREDIENTS_CSS, body, model.printedAt)
+}
+
+// ── VYÚČTOVANIE ─────────────────────────────────────────────────────────
+
+const SETTLEMENT_CSS = `
+  body { font-size: 13px; }
+  .head { border-bottom: 2px solid #1a2830; padding-bottom: 6px; margin-bottom: 3mm; }
+  .title { font-size: 17px; font-weight: 700; margin: 4px 0 0; }
+  .place { color: #3a5160; font-size: 13px; margin: 2px 0 0; }
+  .bill td { padding: 6px 0; border-bottom: 1px solid #e0e8ec; vertical-align: top; }
+  .bill .d { color: #5d7d8e; white-space: nowrap; padding: 6px 14px; text-align: right; }
+  .bill .s { text-align: right; font-weight: 700; white-space: nowrap; width: 1%; }
+  .bill tr.total td { font-size: 15px; font-weight: 800; border-bottom: none; padding-top: 10px; }
+  .bill tr.dep td { color: #5d7d8e; font-weight: 400; border-bottom: none; padding: 2px 0; }
+  .rest { display: flex; justify-content: space-between; gap: 12px; border-top: 2px solid #1a2830;
+          margin-top: 6px; padding-top: 8px; font-size: 20px; font-weight: 800; }
+  .rest.refund { color: #a87d20; }
+  .pay { display: flex; gap: 8mm; align-items: center; justify-content: space-between; margin-top: 8mm;
+         border: 1.5px solid #1a2830; border-radius: 4px; padding: 5mm; break-inside: avoid; }
+  .pay .intro { font-weight: 700; font-size: 14px; margin: 0 0 3mm; }
+  .pay dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px; }
+  .pay dt { color: #5d7d8e; }
+  .pay dd { margin: 0; font-weight: 700; }
+  .pay .qr { width: 42mm; flex: none; text-align: center; font-size: 10px; color: #5d7d8e; }
+  .pay .qr svg { width: 42mm; height: 42mm; display: block; margin-bottom: 1mm; }
+`
+
+export function settlementA4Html(doc, printedAt = new Date()) {
+  const rows = doc.lines.map(l => `<tr><td>${esc(l.label)}</td><td class="d">${esc(l.detail)}</td>` +
+    `<td class="s">${esc(eurText(l.sum))}</td></tr>`).join('')
+  const deps = doc.payments.map(p => `<tr class="dep"><td colspan="2">Záloha ${esc(p.date)}</td>` +
+    `<td class="s">−${esc(eurText(p.amount))}</td></tr>`).join('')
+  const rest = doc.remaining > 0
+    ? `<div class="rest"><span>Zostáva doplatiť</span><span>${esc(eurText(doc.remaining))}</span></div>`
+    : doc.remaining < 0
+      ? `<div class="rest refund"><span>Preplatok — vrátime</span><span>${esc(eurText(-doc.remaining))}</span></div>`
+      : '<div class="rest"><span>Všetko je uhradené</span></div>'
+  const pay = doc.pay.length
+    ? `<div class="pay"><div><p class="intro">${esc(PAY_INTRO)}</p><dl>${doc.pay
+        .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>${doc.qr
+        ? `<div class="qr">${qrSvg(doc.qr)}Naskenujte v bankovej appke</div>` : ''}</div>`
+    : ''
+  const body = `
+<div class="head">
+  <h1>VYÚČTOVANIE</h1>
+  <p class="title">${esc(doc.title)}</p>
+  <p class="place">${esc([doc.place, doc.dateText].filter(Boolean).join(' · '))}</p>
+</div>
+<table class="bill">${rows}
+  <tr class="total"><td colspan="2">Spolu</td><td class="s">${esc(eurText(doc.total))}</td></tr>${deps}
+</table>
+${rest}
+${pay}`
+  return a4Page(`Vyúčtovanie – ${doc.title}`, SETTLEMENT_CSS, body, printedAt)
 }

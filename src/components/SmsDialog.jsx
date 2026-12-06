@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { IconCheck, IconLoader2 } from '@tabler/icons-react'
-import { SMS_MAX, isAndroid, sendSms, smsHref, smsParts } from '../lib/sms'
+import { SMS_MAX, isAndroid, sendSms, smsHref, smsParts, splitSms } from '../lib/sms'
 
 // Okno „Poslať SMS" — text sa vždy najprv ukáže na kontrolu a úpravu, nič
 // neodíde bez kliknutia.
@@ -8,8 +8,13 @@ import { SMS_MAX, isAndroid, sendSms, smsHref, smsParts } from '../lib/sms'
 //                       pribudne do Histórie rezervácie a Logov
 //   „otvoriť v mobile" = len Android: SMS appka mobilu s tým istým (aj
 //                       upraveným) textom — zadarmo, ostane v konverzácii
-// kind: 'payment' | 'confirm' | 'contact' (pri kontaktnej SMS sa text dopisuje
-// → kurzor na koniec). Všetky tlačidlá type="button" (okno býva vo formulári).
+// kind: 'payment' | 'confirm' | 'contact' | 'settlement' (pri kontaktnej SMS sa
+// text dopisuje → kurzor na koniec). Všetky tlačidlá type="button" (okno býva
+// vo formulári).
+// split: dlhý text (vyúčtovanie) sa pri ODOSLAŤ rozdelí na viac správ po
+// najviac SMS_MAX znakov (splitSms) a odídu postupne; keď jedna zlyhá,
+// ďalšie ODOSLAŤ pokračuje od nej (text sa už nedá meniť). „otvoriť v mobile"
+// posiela celý text naraz (mobil si ho rozdelí sám).
 // onClose(result): 'sent' (odišla cez bránu) | 'mobile' (otvorená v mobile) |
 // 'cancel' (Zrušiť — SMS neodišla).
 export default function SmsDialog({
@@ -19,6 +24,7 @@ export default function SmsDialog({
   bookingId = null,
   customerName = '',
   kind = 'other',
+  split = false,
   onClose,
   onSent = () => {},
 }) {
@@ -26,11 +32,14 @@ export default function SmsDialog({
   const [sending, setSending] = useState(false)
   const [error, setError]     = useState('')
   const [sent, setSent]       = useState(null)   // počet častí odoslanej SMS
+  const [done, setDone]       = useState(0)      // split: už odoslané správy
+  const [doneParts, setDoneParts] = useState(0)  // split: ich SMS časti
   const areaRef = useRef(null)
 
   const length   = [...body].length
-  const parts    = smsParts(body)
-  const tooLong  = length > SMS_MAX
+  const chunks   = split ? splitSms(body.trim()) : [body]
+  const parts    = chunks.reduce((n, c) => n + smsParts(c), 0)
+  const tooLong  = !split && length > SMS_MAX
   const canSend  = !!phone && body.trim() !== '' && !tooLong && !sending
 
   // Kontaktná SMS: kurzor na koniec, aby sa dalo hneď písať
@@ -53,16 +62,29 @@ export default function SmsDialog({
     if (!canSend) return
     setSending(true)
     setError('')
+    let i = done
+    let total = doneParts
     try {
-      const res = await sendSms({ phone, text: body, bookingId, customerName, kind })
-      setSent(res.parts ?? parts)
-      onSent(res)
+      for (; i < chunks.length; i++) {
+        const res = await sendSms({ phone, text: chunks[i], bookingId, customerName, kind })
+        total += res.parts ?? smsParts(chunks[i])
+        setDone(i + 1)
+        setDoneParts(total)
+        onSent(res)
+      }
+      setSent(total)
     } catch (e) {
-      setError(e.message)
+      setError(i > 0 ? `Odoslané ${i} z ${chunks.length} správ. ${e.message}` : e.message)
     } finally {
       setSending(false)
     }
   }
+
+  // Text po odoslaní: jedna správa „SMS odoslaná (3 časti)", viac „2 správy (7 SMS)"
+  const partsWord = n => (n === 1 ? 'časť' : n < 5 ? 'časti' : 'častí')
+  const sentText = chunks.length > 1
+    ? `Odoslané ${chunks.length} ${chunks.length < 5 ? 'správy' : 'správ'} (${sent} SMS)`
+    : `SMS odoslaná (${sent} ${partsWord(sent)})`
 
   return (
     <div
@@ -83,15 +105,16 @@ export default function SmsDialog({
               ref={areaRef}
               value={body}
               onChange={e => { setBody(e.target.value); setError('') }}
-              disabled={sending || sent != null}
-              rows={7}
+              disabled={sending || sent != null || done > 0}
+              rows={split ? 11 : 7}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm leading-snug resize-none
                 focus:outline-none focus:ring-2 focus:ring-[#4cbfb3] focus:border-transparent
                 disabled:bg-gray-50 disabled:text-gray-500"
             />
             <p className={`mt-1 text-[11px] text-right tabular-nums
                            ${tooLong ? 'text-[#c53a3f] font-semibold' : 'text-gray-400'}`}>
-              {length} znakov · {parts} SMS{tooLong && ` — najviac ${SMS_MAX} znakov`}
+              {length} znakov · {chunks.length > 1 && `${chunks.length} ${chunks.length < 5 ? 'správy' : 'správ'} · `}
+              {parts} SMS{tooLong && ` — najviac ${SMS_MAX} znakov`}
             </p>
           </div>
 
@@ -109,7 +132,7 @@ export default function SmsDialog({
           {sent != null ? (
             <p className="flex items-center justify-center gap-1.5 py-2.5 text-sm font-semibold text-[#2a8d83]">
               <IconCheck size={18} />
-              SMS odoslaná ({sent} {sent === 1 ? 'časť' : sent < 5 ? 'časti' : 'častí'})
+              {sentText}
             </p>
           ) : (
             <div className="flex items-center gap-2.5">
@@ -142,7 +165,7 @@ export default function SmsDialog({
                 style={{ background: '#4cbfb3', color: '#0a2d2a' }}
               >
                 {sending && <IconLoader2 size={16} className="animate-spin" />}
-                ODOSLAŤ
+                {done > 0 ? 'POKRAČOVAŤ' : 'ODOSLAŤ'}
               </button>
             </div>
           )}

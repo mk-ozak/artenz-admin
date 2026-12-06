@@ -444,7 +444,12 @@ export default function BookingDetail() {
 
             {/* Vyúčtovanie — rozpis účtu podľa menu, zálohy, doplatok (nie VO) */}
             {isAdmin && !isVo && (
-              <SettlementCard booking={booking} menu={menuData} onPatch={patchBooking} />
+              <SettlementCard
+                booking={booking}
+                menu={menuData}
+                onPatch={patchBooking}
+                onSmsSent={() => setSmsSent(n => n + 1)}
+              />
             )}
 
             {/* Doklad a spôsob platby — od dňa akcie, vždy editovateľné */}

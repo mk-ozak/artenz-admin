@@ -35,11 +35,15 @@ const nf = new Intl.NumberFormat('sk-SK', { minimumFractionDigits: 0, maximumFra
 const nfCents = new Intl.NumberFormat('sk-SK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export const eurText = v => `${Number.isInteger(round2(v)) ? nf.format(round2(v)) : nfCents.format(v)} €`
 
-// Suma zaplatených záloh — len platby, ktoré majú dátum aj kladnú sumu
-export function paidDepositsOf(payments) {
+// Zaplatené zálohy — len platby, ktoré majú dátum aj kladnú sumu
+export function paidPaymentsOf(payments) {
   return (Array.isArray(payments) ? payments : [])
     .filter(p => p && p.date && Number(p.amount) > 0)
-    .reduce((s, p) => s + Number(p.amount), 0)
+}
+
+// Suma zaplatených záloh
+export function paidDepositsOf(payments) {
+  return paidPaymentsOf(payments).reduce((s, p) => s + Number(p.amount), 0)
 }
 
 // Riadky hostí: kľúč v settlement.counts, názov, počet z menu (riadok bookings)
@@ -80,7 +84,8 @@ function menuCountOf(row, booking) {
 //   cold       [{ id, label, qty, unit, listPrice, overridden, unitPrice, sum }]
 //              (unitPrice null = cena nie je ani v cenníku, ani prepísaná)
 //   overhead   réžia € (null = nezadaná), extras [{ label, amount }]
-//   total, payments, paid, remaining (záporné = preplatok), missingPrice
+//   total, payments, paid, remaining (záporné = preplatok), missingPrice,
+//   missingColdPrice (položka studenej kuchyne bez ceny)
 export function settlementOf(booking, cold = []) {
   const s      = booking?.settlement && typeof booking.settlement === 'object' ? booking.settlement : {}
   const counts = s.counts ?? {}
@@ -131,5 +136,27 @@ export function settlementOf(booking, cold = []) {
     total, payments, paid,
     remaining: round2(total - paid),
     missingPrice: !(price > 0),
+    missingColdPrice: coldRows.some(c => c.unitPrice == null),
   }
+}
+
+// Počet do textu: 2.5 → „2,5"
+const qtyText = v => String(v).replace('.', ',')
+
+// Riadky vyúčtovania pre zákazníka (SMS, PNG, tlač A4) z výsledku settlementOf:
+// len riadky s počtom alebo sumou → [{ label, detail, sum }]
+//   detail „45 × 25 €" / „30 ks × 1,20 €", pri réžii a položkách prázdny
+export function settlementLines(st) {
+  const lines = []
+  for (const g of st.guests) {
+    if (!g.count) continue
+    lines.push({ label: g.label, detail: `${qtyText(g.count)} × ${eurText(g.unitPrice)}`, sum: g.sum })
+  }
+  for (const c of st.cold) {
+    if (!c.qty) continue
+    lines.push({ label: c.label, detail: `${qtyText(c.qty)} ${c.unit} × ${eurText(c.unitPrice ?? 0)}`, sum: c.sum })
+  }
+  if (st.overhead) lines.push({ label: 'Réžia', detail: '', sum: st.overhead })
+  for (const e of st.extras) lines.push({ label: String(e.label).trim(), detail: '', sum: Number(e.amount) })
+  return lines
 }
