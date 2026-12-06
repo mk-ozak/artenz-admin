@@ -25,6 +25,10 @@ export const HALL_SHORT = {
 // Skratka sály pre riadok bookings — objednávka VO má v hlavičke „ČIERNE"
 export const hallShortOf = row => (row?.is_vo ? VO_KITCHEN_NAME : (HALL_SHORT[row?.hall] ?? row?.hall))
 
+// Tlačí sa pri akcii (riadok bookings) aj INFO PRE SÁLU? Len PLUS a ARTENZ —
+// nie Luna, catering ani VO (VO je v sále CATERING)
+export const salaInfoOf = row => !row?.is_vo && ['ARTENZ_PLUS', 'ARTENZ'].includes(row?.hall)
+
 // ── Rozpoznanie v katalógu ───────────────────────────────────────────────
 // Kategórie podľa ID (menu_categories.id) — na názve kategórie ani položky
 // nezáleží. Nápoje (blok DRINKS_BLOCK a prípitky aj v starých zamrazených
@@ -54,6 +58,20 @@ const SOUP_PARTS = [
 const SPECIAL_BLOCK = 3 // Hlavné jedlo špeciál — rámček + požiadavky ku strave
 // COLD_BLOCK (lib/menuSummary) — Studená kuchyňa: aj samostatný lístok za rezom;
 // Komplet jedlo v raute (RAUT_COMPLETE_BLOCK) len ako sekcia v lístku do kuchyne
+
+// INFO PRE SÁLU — chody podľa kategórie (ID): mäso je 1. riadok chodu
+// „Hlavné jedlo", príloha, omáčka a obloha 2. riadok; ostatné kategórie
+// (Predjedlo, Polievka, Extra prídavok, Dezert, nové…) majú vlastný riadok
+// s názvom kategórie
+const SALA_MEAT_CATEGORIES = [
+  'ead630a8-852b-4f50-b3ed-b90ff50f2c58', // Mäso
+  '7a3b366d-dcdd-434a-b648-950dfaab97f9', // Mäso nekombinovateľné (archivovaná — staré menu)
+]
+const SALA_SIDE_CATEGORIES = [
+  '9eea1fd0-f5e5-4436-9814-40517455e498', // Príloha
+  'bcee816e-7dab-472c-ad83-80342b44c7ff', // Omáčka
+  'd6dac955-308c-4078-a44c-448bf3f5e651', // Obloha
+]
 
 // ── Model lístka ─────────────────────────────────────────────────────────
 
@@ -248,6 +266,89 @@ export function buildSummaryTicket({ sections, selsByCat, summary }) {
       }),
     })),
     printedAt: new Date(),
+  }
+}
+
+// Model INFO PRE SÁLU (dolná polovica hárku LUNA A5 pre čašníčky): hlavička,
+// nápoje a počty ako v kuchyni; hlavné jedlo dospelí a deti ako poradie chodov
+// bez porcií a kíl (½ ostáva); špeciály, komplet jedlo v raute a studená
+// kuchyňa s kusmi; raut a prílohy pre raut len názvy
+export function buildSalaTicket({ sections, selsByCat, summary }) {
+  const t = summary.ticket
+  const { sections: _kitchenSections, cold: _kitchenCold, ...header } = buildKitchenTicket({ sections, selsByCat, summary })
+  const notesByBlock = { ...t.blockNotes, [SPECIAL_BLOCK]: t.specialNotes }
+
+  // Sekcia ako na lístku do kuchyne: pri 0 osobách nič, bez položiek len
+  // s vyplnenými poznámkami / požiadavkami
+  const sectionOf = block => {
+    const sec = sections.find(s => s.block === block) ?? { block, items: [] }
+    const count = t.sectionCount?.[block] ?? null
+    const lines = count === 0 ? [] : sec.items.flatMap(({ sel, cat }) => {
+      if (isDrink(cat)) return []
+      const line = calcLine(sel, cat, selsByCat[cat.id] ?? [], calcCount(summary, block, cat))
+      return line.amount === 0 ? [] : [{ sel, cat, line }]
+    })
+    return {
+      head: {
+        block,
+        title:   sectionTitle(sec, summary),
+        count,
+        special: block === SPECIAL_BLOCK,
+        notes:   (notesByBlock[block] ?? '').trim(),
+      },
+      lines,
+    }
+  }
+
+  // Chody: kategórie v poradí menu; mäso a prílohy spolu v chode „Hlavné jedlo"
+  const courses = block => {
+    const { head, lines } = sectionOf(block)
+    const groups = []
+    for (const { sel, cat, line } of lines) {
+      let g = groups.find(x => x.cat.id === cat.id)
+      if (!g) groups.push(g = { cat, items: [] })
+      g.items.push({ name: selLabel(sel), split: line.split })
+    }
+    const rows = []
+    let main = null
+    for (const g of groups) {
+      const meat = SALA_MEAT_CATEGORIES.includes(g.cat.id)
+      if (meat || SALA_SIDE_CATEGORIES.includes(g.cat.id)) {
+        if (!main) rows.push(main = { label: 'Hlavné jedlo', main: [], sides: [] })
+        if (meat) main.main.push(...g.items)
+        else main.sides.push(g.items)
+      } else {
+        // „Predjedlo (+4€)" → „Predjedlo", pri deťoch „Jedlo deti" → „Jedlo"
+        let label = g.cat.name.replace(/\s*\(.*?\)/g, '').trim()
+        if (block === 2) label = label.replace(/\s+deti$/i, '')
+        rows.push({ label, items: g.items })
+      }
+    }
+    return rows.length || head.notes ? { ...head, courses: rows } : null
+  }
+
+  // Zoznam jedál ako sekcia lístka; withQty = naklikané množstvo (ks)
+  const list = (block, withQty) => {
+    const { head, lines } = sectionOf(block)
+    const items = lines.map(({ sel, cat }) => ({
+      name:    selLabel(sel),
+      split:   null,
+      portion: null,
+      total:   withQty && cat.qty_step != null ? `${fmtQty(sel.quantity)}${cat.qty_unit ? ` ${cat.qty_unit}` : ''}` : null,
+      parts:   [],
+    }))
+    return items.length || head.notes ? { ...head, items } : null
+  }
+
+  return {
+    ...header,
+    main:      courses(1),
+    kids:      courses(2),
+    special:   list(SPECIAL_BLOCK, true),
+    raut:      list(4, false),
+    rautSides: list(5, false),
+    complete:  list(RAUT_COMPLETE_BLOCK, true),
+    cold:      list(COLD_BLOCK, true),
   }
 }
 
@@ -1166,9 +1267,8 @@ function paginateA5(family, model, rows, pageH, pinBottom) {
 }
 
 // Strany A5 (hárky v bodoch, obsah od 0 bez okrajov); pri viacerých stranách
-// je dole „strana 1/2 – pokračuje →"
-function layoutA5(family, model) {
-  const rows = a5Rows(family, model)
+// je dole „strana 1/2 – pokračuje →". rows: riadky strany (kuchyňa / sála)
+function layoutA5(family, model, rows = a5Rows(family, model)) {
   const pageH = A5_MM.h * A5_PT_MM - 2 * A5_MARGIN * A5_PT_MM
   let pages = paginateA5(family, model, rows, pageH, true)
   if (pages.length > 1) {
@@ -1207,6 +1307,250 @@ export async function renderKitchenPng(model) {
   }
   const [tall] = paginateA5(family, model, a5Rows(family, model), Infinity, false)
   return tall.paint({ width, height: Math.round((tall.y + 2 * margin) * scale), scale, origin: margin })
+}
+
+// ── INFO PRE SÁLU na A5 (dolná polovica hárku LUNA A5) ───────────────────
+// Strana A5 ako kuchyňa (rovnaké písmo, okraje, stĺpce a stránkovanie):
+// rámček INFO PRE SÁLU, hlavička, nápoje vo veľkom rámčeku, počty, chody
+// hlavného jedla dospelí, deti | špeciál, raut | prílohy, komplet, studená.
+const SALA_LABEL = 26  // názov chodu vľavo („Polievka", „Hlavné jedlo")
+const SALA_TEXT  = 40  // jedlá — ako názvy jedál na A5 (A5_ITEM)
+const BADGE_GAP  = 10  // medzera za štvorčekom ½ (ako drawItem)
+
+function drawSalaTitle(s, b) {
+  const top = s.y
+  const h = 96
+  s.frame(b.x, top, b.w, h, 6)
+  s.text('INFO PRE SÁLU', b.x + b.w / 2, s.base(top, h, 62, 700), 62, 700, { align: 'center' })
+  s.y = top + h
+}
+
+// Nápoje vo veľkom rámčeku: stĺpec na nápoj, nad názvom popis („PRÍPITOK")
+function drawDrinksBox(s, toasts, b) {
+  const lw = 8
+  const padX = 24
+  const padY = 14
+  const labelSize = 24
+  const nameSize = 50
+  const top = s.y
+  const colW = (b.w - 2 * lw) / toasts.length
+  const cols = toasts.map(t => ({
+    label: t.label.toLocaleUpperCase('sk'),
+    lines: s.wrap([{ text: t.names.join(', '), weight: 700 }], colW - 2 * padX, nameSize),
+  }))
+  const innerH = padY + lineH(labelSize) + Math.max(...cols.map(c => c.lines.length)) * lineH(nameSize) + padY
+  cols.forEach((c, i) => {
+    const x = b.x + lw + i * colW + padX
+    let y = top + lw + padY
+    s.text(c.label, x, s.base(y, lineH(labelSize), labelSize, 700), labelSize, 700)
+    y += lineH(labelSize)
+    for (const ln of c.lines) {
+      s.text(ln.words.map(wd => wd.text).join(' '), x, s.base(y, lineH(nameSize), nameSize, 700), nameSize, 700)
+      y += lineH(nameSize)
+    }
+    if (i > 0) s.rect(b.x + lw + i * colW - 2, top + lw + 14, 4, innerH - 28)
+  })
+  const h = innerH + 2 * lw
+  s.frame(b.x, top, b.w, h, lw)
+  s.y = top + h
+}
+
+// Štvorček podielu porcie ako v kuchyni (drawItem): „½", pri 3+ „1/3"
+const badgeText = split => (split === 2 ? '½' : `1/${split}`)
+const badgeSize = split => (split === 2 ? 34 : 24)
+const badgeW = (s, split) => Math.max(36, Math.ceil(s.width(badgeText(split), badgeSize(split), 700)) + 10)
+
+// Jedlá chodu → tokeny riadku: slová { t: 'w', text, weight } a štvorčeky
+// { t: 'b', split }. Polovičné porcie spolu „+", inak čiarka.
+function courseTokens(items, weight) {
+  const out = []
+  items.forEach((it, i) => {
+    if (i > 0) {
+      const last = out[out.length - 1]
+      if (it.split || items[i - 1].split) out.push({ t: 'w', text: '+', weight })
+      else if (last?.t === 'w') last.text += ','
+    }
+    if (it.split) out.push({ t: 'b', split: it.split })
+    for (const word of it.name.split(/\s+/).filter(Boolean)) out.push({ t: 'w', text: word, weight })
+  })
+  return out
+}
+
+// Zalomenie tokenov do šírky maxW pri vodorovnej mierke sx; štvorček ostáva
+// so slovom za ním. Vracia riadky [{ toks: [{ tok, x }], w }].
+function wrapTokens(s, tokens, maxW, sx) {
+  const units = []
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i].t === 'b' && tokens[i + 1]) {
+      units.push([tokens[i], tokens[i + 1]])
+      i++
+    } else {
+      units.push([tokens[i]])
+    }
+  }
+  const tokW = tok => (tok.t === 'b' ? badgeW(s, tok.split) : s.width(tok.text, SALA_TEXT, tok.weight) * sx)
+  const space = s.width(' ', SALA_TEXT, 600) * sx
+  const lines = []
+  let cur = []
+  let w = 0
+  for (const u of units) {
+    const uw = u.reduce((a, tok) => a + tokW(tok), 0) + (u.length > 1 ? BADGE_GAP : 0)
+    if (cur.length && w + space + uw > maxW) {
+      lines.push({ toks: cur, w })
+      cur = []
+      w = 0
+    }
+    let x = cur.length ? w + space : 0
+    for (const tok of u) {
+      cur.push({ tok, x })
+      x += tokW(tok) + (tok.t === 'b' ? BADGE_GAP : 0)
+    }
+    w = x
+  }
+  if (cur.length) lines.push({ toks: cur, w })
+  return lines
+}
+
+// Ako fitName: riadkov toľko ako pri najväčšom zúžení, text sa zúži len
+// toľko, koľko treba (výška písma ostáva)
+function fitTokens(s, tokens, maxW) {
+  const minScale = A5_ITEM.nameMinScale
+  const fewest = wrapTokens(s, tokens, maxW, minScale).length
+  let sx = 1
+  let lines = wrapTokens(s, tokens, maxW, sx)
+  while (lines.length > fewest) {
+    sx = Math.max(minScale, sx - 0.01)
+    lines = wrapTokens(s, tokens, maxW, sx)
+  }
+  return { sx, lines }
+}
+
+// Riadky chodu: Hlavné jedlo = mäso (bold) · prílohy, omáčka, obloha — keď
+// sa nezmestia do jedného riadku, mäso a prílohy každé od nového riadku
+function courseBlocks(s, course, maxW) {
+  if (!course.main) return [fitTokens(s, courseTokens(course.items, 600), maxW)]
+  const dot = { t: 'w', text: '·', weight: 600 }
+  const meat = courseTokens(course.main, 700)
+  const sides = course.sides.flatMap((g, i) => [...(i > 0 ? [dot] : []), ...courseTokens(g, 600)])
+  if (!meat.length || !sides.length) return [fitTokens(s, meat.length ? meat : sides, maxW)]
+  const both = [...meat, dot, ...sides]
+  if (wrapTokens(s, both, maxW, A5_ITEM.nameMinScale).length === 1) return [fitTokens(s, both, maxW)]
+  return [fitTokens(s, meat, maxW), fitTokens(s, sides, maxW)]
+}
+
+function drawTokenLine(s, ln, x0, bl, sx) {
+  for (const { tok, x } of ln.toks) {
+    if (tok.t === 'w') {
+      s.text(tok.text, x0 + x, bl, SALA_TEXT, tok.weight, { sx })
+      continue
+    }
+    const bw = badgeW(s, tok.split)
+    const by = Math.round(bl - s.cap(SALA_TEXT, 600) / 2 - 18)
+    const text = badgeText(tok.split)
+    const size = badgeSize(tok.split)
+    s.rect(x0 + x, by, bw, 36)
+    s.text(text, x0 + x + bw / 2, s.inkBase(by, 36, text, size, 700), size, 700, { color: '#fff', align: 'center' })
+  }
+}
+
+// Sekcia s chodmi (hlavné jedlo dospelí, deti): pruh, vľavo názov chodu,
+// vpravo jedlá; chody oddelené čiarou, pod nimi poznámky bloku
+function drawCourses(s, sec, b) {
+  drawSectionBar(s, sec, true, b)
+  if (sec.courses.length) {
+    const labelW = Math.ceil(Math.max(...sec.courses.map(c => s.width(c.label, SALA_LABEL, 400)))) + 24
+    const x0 = b.x + labelW
+    const h = lineH(SALA_TEXT)
+    sec.courses.forEach((c, i) => {
+      if (i > 0) { s.rect(b.x, s.y, b.w, 2); s.y += 2 }
+      s.y += 10
+      let first = true
+      for (const { sx, lines } of courseBlocks(s, c, b.w - labelW)) {
+        for (const ln of lines) {
+          const bl = s.base(s.y, h, SALA_TEXT, 600)
+          if (first) s.text(c.label, b.x, bl, SALA_LABEL, 400)
+          first = false
+          drawTokenLine(s, ln, x0, bl, sx)
+          s.y += h
+        }
+      }
+      s.y += 10
+    })
+  }
+  if (sec.notes) {
+    if (sec.courses.length) { s.rect(b.x, s.y, b.w, 2); s.y += 2 }
+    s.y += 8
+    s.line('Poznámky:', b.x, 24, 400)
+    s.para([{ text: sec.notes, weight: 700 }], b.x, b.w, 30)
+    s.y += 6
+  }
+}
+
+// Riadky strany sály (ako a5Rows): dvojice stĺpcov ako v kuchyni — bez
+// ľavej sekcie ide doľava prvá z pravých, sekcia bez dvojice cez celú šírku
+// (špeciál ostáva v ľavom stĺpci)
+function salaRows(family, model) {
+  const full  = { x: 0, w: A5_CONTENT }
+  const left  = { x: 0, w: A5_COL }
+  const right = { x: A5_COL + A5_GAP, w: A5_COL }
+  const rows = []
+  const row = (gap, draw, opts) => {
+    const s = new Sheet(family)
+    draw(s)
+    rows.push({ s, gap, ...opts })
+  }
+  let gap = 24
+  const nextGap = () => { const g = gap; gap = 20; return g }
+  const courses = sec => sec && { sec, draw: (s, b) => drawCourses(s, sec, b) }
+  const section = sec => sec && { sec, draw: (s, b) => drawSection(s, sec, true, b, A5_ITEM) }
+  const pair = (l, r) => {
+    l = l.filter(Boolean)
+    r = r.filter(Boolean)
+    if (!l.length) {
+      l = r.slice(0, 1)
+      r = r.slice(1)
+    }
+    if (!l.length) return
+    if (!r.length) {
+      row(nextGap(), s => l[0].draw(s, l[0].sec.special ? left : full))
+      return
+    }
+    row(nextGap(), s => {
+      l.forEach((x, i) => { if (i > 0) s.y += 20; x.draw(s, left) })
+      const y1 = s.y
+      s.y = 0
+      r.forEach((x, i) => { if (i > 0) s.y += 20; x.draw(s, right) })
+      s.y = Math.max(y1, s.y)
+    })
+  }
+
+  row(0, s => {
+    drawSalaTitle(s, full)
+    s.y += 12
+    drawHeader(s, model, full, { hall: model.hallShort, inline: true })
+    drawTitle(s, model, full)
+    s.y += 18
+    if (model.toasts.length) {
+      drawDrinksBox(s, model.toasts, full)
+      s.y += 18
+    }
+    drawCounts(s, model.counts, model.hasRaut, full, 4)
+  })
+  if (model.main) row(nextGap(), s => drawCourses(s, model.main, full))
+  pair([courses(model.kids)], [section(model.special)])
+  pair([section(model.raut)], [section(model.rautSides), section(model.complete), section(model.cold)])
+  row(20, s => drawNotesLine(s, model.notes, full, model.printedAt), { bottom: true })
+  return rows
+}
+
+// Vykreslí INFO PRE SÁLU na strany A5 (PNG 300 dpi) ako renderKitchenA5
+export async function renderSalaA5(model) {
+  const family = await ticketFont()
+  const width  = Math.round(A5_MM.w * A5_PX_MM)
+  const height = Math.round(A5_MM.h * A5_PX_MM)
+  const scale  = width / (A5_MM.w * A5_PT_MM)
+  return layoutA5(family, model, salaRows(family, model)).map(p =>
+    p.paint({ width, height, scale, origin: A5_MARGIN * A5_PT_MM }))
 }
 
 // Stiahnutie plátna ako PNG

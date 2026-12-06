@@ -20,7 +20,7 @@ import DetailSection from '../components/booking/DetailSection'
 import { bookingPhase, daysLabel } from '../lib/bookingPhase'
 import { eurText } from '../lib/settlement'
 import { useScrollRestore } from '../hooks/useScrollRestore'
-import { hallShortOf } from '../utils/kitchenTicket'
+import { hallShortOf, salaInfoOf } from '../utils/kitchenTicket'
 import { drinksOnOf, hiddenBlocksOf, menuGuestsMode } from '../lib/menuSummary'
 import { VO_COLOR, voCustomName, voLabel, voLabelWithName, voTitle } from '../lib/vo'
 import VoStatusToggle from '../components/vo/VoStatusToggle'
@@ -581,6 +581,8 @@ export default function BookingDetail() {
                 hall:  isVo ? hallShortOf(booking) : (HALL_LABEL[booking.hall] ?? booking.hall),
                 hallShort: hallShortOf(booking),
                 notes: form.decoration,
+                // LUNA A5 tlačí do dolnej polovice aj INFO PRE SÁLU (PLUS, ARTENZ)
+                sala:  salaInfoOf(booking),
               }}
               reportsTarget={reportsSlot}
               drinks={drinksOnOf(booking)}

@@ -12,8 +12,8 @@ import {
   SOUP_CATEGORY, SPECIAL_SOUP_CATEGORY, buildMenuSections, calcCount, calcLine, fmtQty, sectionHeadCount,
 } from '../../lib/menuCalc'
 import {
-  buildKitchenTicket, buildRautLabels, buildSummaryTicket, downloadPng, renderKitchenA5, renderKitchenPng,
-  renderKitchenTickets, renderRautLabels, renderSummaryTicket,
+  buildKitchenTicket, buildRautLabels, buildSalaTicket, buildSummaryTicket, downloadPng, renderKitchenA5,
+  renderKitchenPng, renderKitchenTickets, renderRautLabels, renderSalaA5, renderSummaryTicket,
 } from '../../utils/kitchenTicket'
 import { COLD_BLOCK } from '../../lib/menuSummary'
 import TicketPreview from './TicketPreview'
@@ -472,7 +472,8 @@ export default function MenuEditor({
   // LUNA A5 — tlač do kuchyne na A4 na výšku (predvolené v tlačiarni, netreba
   // prepínať): strana A5 otočená na šírku v hornej polovici, pokračovanie
   // dlhého menu v dolnej (ďalší hárok A4 až pri 3+ stranách). Hárok otočený
-  // doľava = strana 1 vľavo, strana 2 vpravo.
+  // doľava = strana 1 vľavo, strana 2 vpravo. Pri PLUS a ARTENZ (ticket.sala)
+  // ide hneď za kuchyňu do najbližšej voľnej polovice INFO PRE SÁLU.
   // Okno sa otvára pred vykreslením, aby ho prehliadač nezablokoval ako popup.
   async function printKitchenA5() {
     if (incomplete.length > 0) {
@@ -481,7 +482,11 @@ export default function MenuEditor({
     }
     const win = window.open('', '_blank')
     if (!win) { setError('Prehliadač zablokoval okno tlače.'); return }
-    const imgs = (await kitchenA5()).map(c => `<img src="${rotateA5(c).toDataURL('image/png')}" alt="">`)
+    const pages = await kitchenA5()
+    if (summary.ticket.sala) {
+      pages.push(...await renderSalaA5(buildSalaTicket({ sections: summarySections, selsByCat, summary })))
+    }
+    const imgs = pages.map(c => `<img src="${rotateA5(c).toDataURL('image/png')}" alt="">`)
     const sheets = []
     for (let i = 0; i < imgs.length; i += 2) sheets.push(`<div class="sheet">${imgs.slice(i, i + 2).join('')}</div>`)
     win.document.write(`<!doctype html><html lang="sk"><head><meta charset="utf-8"><title>Tlač do kuchyne</title>
