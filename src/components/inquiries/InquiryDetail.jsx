@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { IconX, IconPhone, IconMail, IconTrash, IconCheck } from '@tabler/icons-react'
+import { IconX, IconPhone, IconMail, IconTrash, IconCheck, IconCalendarPlus } from '@tabler/icons-react'
 import {
   STATUS_BY_VALUE, typeLabel, eventDateLabel, arrivedLabel, telHref, mailtoHref,
 } from '../../lib/inquiries'
@@ -20,8 +20,9 @@ function Field({ label, children }) {
   )
 }
 
-// Detail dopytu: kontakt, správa, zmena stavu, interná poznámka, zmazanie.
-export default function InquiryDetail({ inquiry, canEdit, onStatus, onNote, onDelete, onClose }) {
+// Detail dopytu: kontakt, správa, vytvorenie rezervácie, zmena stavu,
+// interná poznámka, zmazanie.
+export default function InquiryDetail({ inquiry, canEdit, onStatus, onNote, onDelete, onCreateBooking, onClose }) {
   const [note, setNote]       = useState(inquiry.internal_note ?? '')
   const [noteSaved, setNoteSaved] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -138,6 +139,20 @@ export default function InquiryDetail({ inquiry, canEdit, onStatus, onNote, onDe
               {inquiry.message?.trim() ? inquiry.message : '—'}
             </p>
           </div>
+
+          {/* Vytvorenie rezervácie — otvorí predvyplnené okno „Nová rezervácia" */}
+          {canEdit && (
+            <button
+              type="button"
+              onClick={onCreateBooking}
+              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg
+                         text-sm font-bold transition-opacity hover:opacity-90"
+              style={{ background: '#4cbfb3', color: '#0a2d2a' }}
+            >
+              <IconCalendarPlus size={18} />
+              Vytvoriť rezerváciu
+            </button>
+          )}
 
           {/* Zmena stavu */}
           <div>

@@ -103,7 +103,7 @@ export const useBookingsStore = create((set, get) => ({
   loading: false,
   error: null,
   selectedBooking: null,
-  modalState: null,   // { mode: 'add'|'edit', date?, venue?, booking? }
+  modalState: null,   // { mode: 'add'|'edit', date?, venue?, booking?, prefill?, onCreated? }
   toast: null,        // { message, bookingId? } | null
   _channel: null,
   currentYear: null,
@@ -170,9 +170,15 @@ export const useBookingsStore = create((set, get) => ({
   showToast: (toast) => set({ toast }),
   hideToast: () => set({ toast: null }),
 
-  openAddModal: (date, venue) => {
+  // extra (nepovinné): prefill = predvyplnené polia formulára,
+  // onCreated({ date, venueLabel }) = volá sa po úspešnom uložení
+  // (napr. vytvorenie rezervácie z dopytu)
+  openAddModal: (date, venue, extra = {}) => {
     console.log('[bookings] openAddModal', date, venue)
-    set({ modalState: { mode: 'add', date, venue }, selectedBooking: null })
+    set({
+      modalState: { mode: 'add', date, venue, prefill: extra.prefill, onCreated: extra.onCreated },
+      selectedBooking: null,
+    })
   },
   openEditModal: (booking) => {
     console.log('[bookings] openEditModal', booking.id)

@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IconHome, IconInbox } from '@tabler/icons-react'
 import { supabase } from '../lib/supabase'
 import { useAuthStore } from '../store/auth'
+import { useBookingsStore } from '../store/bookings'
 import BottomNav from '../components/layout/BottomNav'
+import BookingModal from '../components/BookingModal'
 import InquiryDetail from '../components/inquiries/InquiryDetail'
 import {
   INQUIRY_STATUSES, STATUS_BY_VALUE, typeLabel, eventDateLabel, arrivedLabel,
+  inquiryToBookingPrefill, bookingCreatedNote,
 } from '../lib/inquiries'
 
 // Filtre: „Všetky" + päť stavov
@@ -57,17 +60,23 @@ function InquiryRow({ inq, onOpen }) {
 }
 
 // Sekcia Dopyty — dopyty z webového formulára.
-// Zámerne bez akéhokoľvek prepojenia na rezervácie.
+// Bez prepojenia na rezervácie v databáze; z dopytu sa dá len otvoriť
+// predvyplnené okno „Nová rezervácia".
 export default function Inquiries() {
   const navigate = useNavigate()
   const role     = useAuthStore(s => s.role)
   const canEdit  = role === 'admin'
+  const openAddModal = useBookingsStore(s => s.openAddModal)
 
   const [rows,     setRows]     = useState([])
   const [loading,  setLoading]  = useState(true)
   const [error,    setError]    = useState(null)
   const [filter,   setFilter]   = useState('all')
   const [openId,   setOpenId]   = useState(null)
+  // Aktuálne riadky pre callback po uložení rezervácie (beží neskôr, než sa
+  // vytvoril — napr. poznámka uložená pri opustení poľa tesne pred klikom)
+  const rowsRef = useRef(rows)
+  rowsRef.current = rows
 
   useEffect(() => {
     supabase
@@ -134,6 +143,36 @@ export default function Inquiries() {
       console.error('[Inquiries] note error:', error.message)
       patchRow(id, { internal_note: prev })
       setError('Poznámku sa nepodarilo uložiť.')
+    }
+  }
+
+  // Vytvorenie rezervácie z dopytu: detail sa zavrie a otvorí sa predvyplnené
+  // okno „Nová rezervácia". Až po uložení sa dopyt prepne na Vybavené
+  // a do internej poznámky sa pripíše, kedy a kam sa rezervácia vytvorila.
+  function createBooking(inq) {
+    const prefill = inquiryToBookingPrefill(inq)
+    setOpenId(null)
+    openAddModal(prefill.date || null, null, {
+      prefill,
+      onCreated: ({ date, venueLabel }) => markBooked(inq.id, bookingCreatedNote(venueLabel, date)),
+    })
+  }
+
+  async function markBooked(id, line) {
+    const prev = rowsRef.current.find(r => r.id === id)
+    if (!prev) return
+    const oldNote = prev.internal_note?.trim() ?? ''
+    const note    = oldNote ? `${oldNote}\n${line}` : line
+    // Poznámka má v DB limit 4000 znakov — pri dlhšej sa zmení len stav
+    const patch   = note.length <= 4000
+      ? { status: 'answered', internal_note: note }
+      : { status: 'answered' }
+    patchRow(id, patch)
+    const { error } = await supabase.from('inquiries').update(patch).eq('id', id)
+    if (error) {
+      console.error('[Inquiries] booked error:', error.message)
+      patchRow(id, { status: prev.status, internal_note: prev.internal_note })
+      setError('Rezervácia je vytvorená, ale stav dopytu sa nepodarilo zmeniť.')
     }
   }
 
@@ -230,9 +269,12 @@ export default function Inquiries() {
           onStatus={status => changeStatus(open.id, status)}
           onNote={text => saveNote(open.id, text)}
           onDelete={() => removeInquiry(open.id)}
+          onCreateBooking={() => createBooking(open)}
           onClose={() => setOpenId(null)}
         />
       )}
+
+      <BookingModal />
     </div>
   )
 }

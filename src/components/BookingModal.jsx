@@ -110,6 +110,8 @@ export default function BookingModal() {
         venue: modalState.venue,
         // V sále CATERING je predvolený typ akcie Catering
         type:  modalState.venue === 'catering' ? 'catering' : EMPTY.type,
+        // Predvyplnené údaje (napr. z dopytu z webu)
+        ...modalState.prefill,
       })
     } else {
       const b = modalState.booking
@@ -276,17 +278,18 @@ export default function BookingModal() {
         return
       }
     }
-    // Presun: cieľová sála nesmie byť v termíne obsadená (CATERING povoľuje viac)
-    if (isEdit && moveUnlocked && form.venue !== 'catering') {
+    // Nová rezervácia aj presun: sála nesmie byť v termíne obsadená
+    // (CATERING povoľuje viac akcií v jeden deň)
+    if ((!isEdit || moveUnlocked) && form.venue !== 'catering') {
       const hall = HALL_MAP[form.venue] ?? form.venue.toUpperCase()
-      const { data: clash, error: clashErr } = await supabase
+      let query = supabase
         .from('bookings')
         .select('id')
         .eq('date', form.date)
         .eq('hall', hall)
         .is('deleted_at', null)
-        .neq('id', modalState.booking.id)
-        .limit(1)
+      if (isEdit) query = query.neq('id', modalState.booking.id)
+      const { data: clash, error: clashErr } = await query.limit(1)
       if (clashErr) { setError(clashErr.message); return }
       if (clash && clash.length > 0) {
         setError('Táto sála je v zvolenom termíne už obsadená.'); return
@@ -304,6 +307,7 @@ export default function BookingModal() {
       setError(err)
     } else {
       console.log('[BookingModal] submit success')
+      if (!isEdit) modalState.onCreated?.({ date: form.date, venueLabel: venueName })
     }
   }
 

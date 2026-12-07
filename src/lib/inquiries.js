@@ -1,8 +1,11 @@
 // Dopyty z webu — číselníky a formátovanie.
-// Sekcia je zámerne oddelená od rezervácií: žiadne prepojenie na bookings,
-// vlastné stavy aj vlastný zoznam typov akcií.
+// Sekcia je zámerne oddelená od rezervácií: žiadne prepojenie na bookings
+// v databáze, vlastné stavy aj vlastný zoznam typov akcií. Jediný most je
+// jednosmerné predvyplnenie novej rezervácie (inquiryToBookingPrefill).
 
 import { formatDateSkYear, formatTimestampSkYear } from '../utils/format'
+import { DEFAULT_EVENT_TYPE } from './eventTypes'
+import { toISO } from '../utils/diaryWeeks'
 
 // Triedy sú vypísané celé, nie skladané z premenných — Tailwind hľadá
 // v zdrojáku úplné názvy tried.
@@ -51,4 +54,41 @@ export function telHref(phone) {
 export function mailtoHref(inq) {
   const subject = `ARTENZ — Váš dopyt (${typeLabel(inq.event_type)}, ${eventDateLabel(inq.event_date)})`
   return `mailto:${inq.email}?subject=${encodeURIComponent(subject)}`
+}
+
+// Typ akcie z webu → typ rezervácie (eventTypes). „Iné" = predvolený typ.
+const INQUIRY_TO_BOOKING_TYPE = {
+  svadba:    'svadba',
+  oslava:    'oslava',
+  stuzkova:  'stuzkova',
+  kar:       'kar',
+  firemna:   'firemka',
+  posedenie: 'posedenie',
+}
+
+// Predvyplnenie okna „Nová rezervácia" z dopytu. Sálu dopyt nemá — vyberá
+// sa ručne; dátum v minulosti alebo chýbajúci ostane prázdny. E-mail ide do
+// Poznámok (rezervácia nemá pole e-mail), správa z dopytu sa nekopíruje.
+export function inquiryToBookingPrefill(inq) {
+  const today = toISO(new Date())
+  const email = inq.email?.trim()
+  return {
+    customerName:   inq.name ?? '',
+    phone:          inq.phone ?? '',
+    type:           INQUIRY_TO_BOOKING_TYPE[inq.event_type] ?? DEFAULT_EVENT_TYPE,
+    date:           inq.event_date && inq.event_date >= today ? inq.event_date : '',
+    expectedGuests: inq.guests ?? '',
+    decoration:     email ? `E-mail: ${email}` : '',
+  }
+}
+
+// Riadok do internej poznámky po vytvorení rezervácie z dopytu,
+// napr. „Rezervácia vytvorená 7. 12. 2026 – ARTENZ PLUS, 14. 2. 2027"
+function numericDate(d) {
+  return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}`
+}
+
+export function bookingCreatedNote(venueLabel, dateStr) {
+  const eventDate = numericDate(new Date(dateStr + 'T00:00:00'))
+  return `Rezervácia vytvorená ${numericDate(new Date())} – ${venueLabel}, ${eventDate}`
 }
