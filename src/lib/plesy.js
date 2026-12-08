@@ -10,7 +10,7 @@ export const BALLS = [
 export const BALL_CAPACITY = 130
 
 // Predvoľby poľa Zdroj (ukladá sa text, ako je tu)
-export const BALL_SOURCES = ['Telefonát', 'Mail', 'Osobne', 'Messenger', 'Business Suite']
+export const BALL_SOURCES = ['Telefonát', 'SMS', 'Mail', 'Osobne', 'Messenger', 'Business Suite']
 
 export function emptyTicketForm(ballDate = BALLS[0].value) {
   return { ball_date: ballDate, name: '', tickets: '', source: '', contact: '' }
