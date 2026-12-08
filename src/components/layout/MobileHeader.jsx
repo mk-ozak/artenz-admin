@@ -1,4 +1,4 @@
-import { IconLogout, IconToolsKitchen2 } from '@tabler/icons-react'
+import { IconLogout, IconTicket, IconToolsKitchen2 } from '@tabler/icons-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../../store/auth'
 
@@ -20,6 +20,16 @@ export default function MobileHeader() {
           )}
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => navigate('/plesy')}
+            title="Plesy 2027"
+            aria-label="Plesy 2027"
+            className="w-10 h-10 rounded-full flex items-center justify-center
+                       transition-opacity hover:opacity-80"
+            style={{ background: 'rgba(255,255,255,.1)' }}
+          >
+            <IconTicket size={19} style={{ color: '#7a9aac' }} />
+          </button>
           <button
             onClick={() => navigate('/menu')}
             title="Menu Luna"
