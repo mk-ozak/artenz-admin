@@ -13,24 +13,33 @@ export function useStatsThisMonth() {
   const [data, setData] = useState(undefined)
 
   useEffect(() => {
-    const today = new Date().toISOString().split('T')[0]
-    const start = today.slice(0, 7) + '-01'
+    // Mesiac podľa miestneho času (nie UTC — inak 1. v mesiaci po polnoci
+    // ešte počíta predchádzajúci mesiac)
+    const now   = new Date()
+    const y     = now.getFullYear()
+    const m     = now.getMonth() + 1
+    const ym    = `${y}-${String(m).padStart(2, '0')}`
+    const start = `${ym}-01`
     // Posledný deň mesiaca (30., 31., vo februári 28./29.) — neexistujúci
     // dátum (napr. 31. 11.) databáza odmietne a počet by sa nenačítal
-    const [y, m] = today.split('-').map(Number)
-    const end   = `${today.slice(0, 7)}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`
+    const end   = `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
+    const today = `${ym}-${String(now.getDate()).padStart(2, '0')}`
 
     supabase
       .from('bookings')
-      .select('hall')
+      .select('hall, date')
       .is('deleted_at', null)
       .gte('date', start)
       .lte('date', end)
       .then(({ data }) => {
-        const counts = { ap: 0, a: 0, luna: 0, cat: 0 }
+        // remaining = akcie od dnes do konca mesiaca (dnešné sa ešte
+        // nepovažujú za zrealizované)
+        const counts = { ap: 0, a: 0, luna: 0, cat: 0, remaining: 0 }
         data?.forEach(r => {
           const k = HALL_KEY[r.hall]
-          if (k) counts[k]++
+          if (!k) return
+          counts[k]++
+          if (r.date >= today) counts.remaining++
         })
         setData(counts)
       })

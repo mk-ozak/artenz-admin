@@ -10,9 +10,20 @@ function dopytyPlural(n) {
   return `${n} nových dopytov`
 }
 
+// 1 akcia / 2–4 akcie / 5+ akcií
+function akciePlural(n) {
+  if (n === 1) return '1 akcia'
+  if (n >= 2 && n <= 4) return `${n} akcie`
+  return `${n} akcií`
+}
+
 export default function NavGrid({ stats }) {
   const navigate = useNavigate()
-  const total    = stats ? stats.ap + stats.a + stats.luna : 0
+  // Všetky akcie mesiaca — všetky sály aj catering (vrátane VO), každý stav; bez zmazaných
+  const total    = stats ? stats.ap + stats.a + stats.luna + stats.cat : 0
+  // Ešte nezrealizované (od dnes do konca mesiaca): ostáva 1 / ostávajú 2–4 / ostáva 5+
+  const left     = stats?.remaining ?? 0
+  const leftText = left >= 2 && left <= 4 ? `ostávajú ${left}` : `ostáva ${left}`
   const newCount = useNewInquiriesCount()
 
   return (
@@ -20,7 +31,9 @@ export default function NavGrid({ stats }) {
       <NavButton
         icon={<IconCalendar size={28} />}
         label="Diár"
-        sub={total ? `${total} akcie tento mesiac` : 'Mesačný prehľad'}
+        sub={total
+          ? <>{akciePlural(total)} tento mesiac<br />{leftText}</>
+          : 'Mesačný prehľad'}
         bgColor="#3db8ad"
         onClick={() => navigate('/diary')}
       />
