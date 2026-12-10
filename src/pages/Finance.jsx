@@ -13,6 +13,12 @@ const nf0 = new Intl.NumberFormat('sk-SK', { maximumFractionDigits: 0 })
 const nf2 = new Intl.NumberFormat('sk-SK', { maximumFractionDigits: 2 })
 const eur   = v => `${nf0.format(Math.round(v))} €`
 const pxp   = (g, p) => `${g}×${nf2.format(p)}`   // napr. 30×55
+// Hostia × cena a za tým, koľko pridalo Vyúčtovanie (studená kuchyňa, réžia,
+// položky): „11×10 +205"; zľavy so znamienkom mínus
+const pxpExtra = ev => {
+  const x = Math.round(ev.extra ?? 0)
+  return `${pxp(ev.guests, ev.price)}${x > 0 ? ` +${nf0.format(x)}` : x < 0 ? ` −${nf0.format(-x)}` : ''}`
+}
 
 const DOW = ['Ne', 'Po', 'Ut', 'St', 'Št', 'Pi', 'So']
 function dayParts(dateStr) {
@@ -44,13 +50,13 @@ function FilledBlock({ ev, onEdit, showDeposits = true }) {
       className="flex-1 min-w-[92px] rounded-lg px-2.5 py-1.5 flex flex-col justify-center
                  cursor-pointer select-none"
       style={{ background: ev.color, flexGrow: ev.revenue }}
-      title={withDeposit
-        ? `${ev.guests} hostí × ${nf2.format(ev.price)} € = ${eur(ev.revenue)} · záloha ${eur(ev.deposit)} · po zálohe ${eur(ev.net)}`
-        : `${ev.guests} hostí × ${nf2.format(ev.price)} € = ${eur(ev.revenue)}`}
+      title={`${ev.guests} hostí × ${nf2.format(ev.price)} €${
+        ev.extra ? ` · studená kuchyňa, réžia a položky ${eur(ev.extra)}` : ''} = ${eur(ev.revenue)}${
+        withDeposit ? ` · záloha ${eur(ev.deposit)} · po zálohe ${eur(ev.net)}` : ''}`}
     >
       <span className="text-[11px] leading-none text-white/85"
             style={{ textShadow: '0 1px 1px rgba(0,0,0,.22)' }}>
-        {pxp(ev.guests, ev.price)}
+        {pxpExtra(ev)}
       </span>
       <span className="text-[13px] font-bold leading-tight text-white"
             style={{ textShadow: '0 1px 1px rgba(0,0,0,.22)' }}>
@@ -81,7 +87,7 @@ function MissingBlock({ ev, onEdit, showDeposits = true }) {
     >
       <IconAlertTriangle size={14} className="text-[#e5484d] shrink-0" />
       <div className="min-w-0 leading-none">
-        <span className="block text-[11px] text-[#c53a3f]">{pxp(ev.guests, ev.price)}</span>
+        <span className="block text-[11px] text-[#c53a3f]">{pxpExtra(ev)}</span>
         <span className="block text-[12px] font-bold text-[#e5484d] mt-0.5">chýba</span>
         {withDeposit && (
           <span className="block text-[10px] text-[#c53a3f] mt-0.5">záloha {eur(ev.deposit)}</span>

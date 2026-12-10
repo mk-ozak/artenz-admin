@@ -1,7 +1,11 @@
 // Vyúčtovanie — kľúč/label v rovnakom štýle ako stav rezervácie.
 // Uložená hodnota = kľúč (settlement_document / settlement_method).
 
-import { menuGuestsMode } from './menuSummary'
+import {
+  COLD_BLOCK, detailsFromRow, drinksOnOf, hiddenBlocksOf, menuGuestsMode, menuSummaryConfig,
+} from './menuSummary'
+import { buildMenuSections } from './menuCalc'
+import { selLabel, selListPrice } from './menuVariants'
 
 export const SETTLEMENT_DOCUMENTS = [
   { value: 'kasa',    label: 'Kasa' },
@@ -20,7 +24,20 @@ export const SETTLEMENT_METHOD_LABEL =
   Object.fromEntries(SETTLEMENT_METHODS.map(o => [o.value, o.label]))
 
 // ── Výpočet vyúčtovania akcie (blok „Vyúčtovanie" v detaile) ──────────────
-// Jediné miesto výpočtu — obrazovka aj (neskôr) Financie berú sumy odtiaľto.
+// Jediné miesto výpočtu — obrazovka, SMS/PNG/A4 aj Financie berú sumy odtiaľto.
+
+// Financie berú tržbu zo Vyúčtovania (Spolu) pri akciách od dňa, keď
+// Vyúčtovanie pribudlo, a pri starších, kde sa v ňom niečo zadalo. Staršie
+// akcie majú tržbu doladenú ručne cez Očakávaných hostí × Cenu na osobu
+// a ostávajú tak; VO objednávky Vyúčtovanie nemajú (user 10. 12. 2026).
+export const SETTLEMENT_FROM = '2026-12-05'
+
+export function usesSettlement(booking) {
+  if (!booking || booking.is_vo) return false
+  const s = booking.settlement
+  const edited = !!s && typeof s === 'object' && Object.keys(s).length > 0
+  return edited || (booking.date ?? '') >= SETTLEMENT_FROM
+}
 
 // Dieťa s jedlom platí 0,7 ceny dospelého — rovnaké číslo ako v triggeri
 // Očakávaných hostí (bookings_zz_expected_guests, migrácia
@@ -44,6 +61,29 @@ export function paidPaymentsOf(payments) {
 // Suma zaplatených záloh
 export function paidDepositsOf(payments) {
   return paidPaymentsOf(payments).reduce((s, p) => s + Number(p.amount), 0)
+}
+
+// Položky studenej kuchyne z menu akcie → vstup `cold` pre settlementOf.
+// Rovnaké sekcie ako kalkulácia (zamrazené menu minulej akcie aj skryté
+// bloky rieši buildMenuSections). selections stačia výbery studenej kuchyne.
+export function coldItemsOf({ booking, categories, selections }) {
+  if (!booking?.menu_created || !categories || !selections) return []
+  const mainOn = booking.main_enabled !== false
+  const rautOn = booking.raut_enabled !== false
+  const { sections } = buildMenuSections({
+    categories,
+    selections,
+    summary:      menuSummaryConfig(detailsFromRow(booking), { mainOn, rautOn }),
+    hiddenBlocks: hiddenBlocksOf({ mainOn, rautOn, drinksOn: drinksOnOf(booking) }),
+  })
+  const sec = sections.find(x => x.block === COLD_BLOCK)
+  return (sec?.items ?? []).map(({ sel, cat }) => ({
+    id:        sel.id,
+    label:     selLabel(sel),
+    qty:       Number(sel.quantity) || 0,
+    unit:      cat.qty_unit || 'ks',
+    listPrice: selListPrice(sel),
+  }))
 }
 
 // Riadky hostí: kľúč v settlement.counts, názov, počet z menu (riadok bookings)

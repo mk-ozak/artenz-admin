@@ -4,10 +4,7 @@ import {
 } from '@tabler/icons-react'
 import { supabase } from '../../lib/supabase'
 import { parseAmount } from '../../lib/ingredients'
-import { buildMenuSections } from '../../lib/menuCalc'
-import { COLD_BLOCK, detailsFromRow, drinksOnOf, hiddenBlocksOf, menuSummaryConfig } from '../../lib/menuSummary'
-import { selLabel, selListPrice } from '../../lib/menuVariants'
-import { SETTLEMENT_METHOD_LABEL, eurText, settlementOf } from '../../lib/settlement'
+import { SETTLEMENT_METHOD_LABEL, coldItemsOf, eurText, settlementOf } from '../../lib/settlement'
 import { EVENT_LABEL } from '../../lib/eventTypes'
 import { HALL_LABEL } from '../../lib/activityLog'
 import { cleanPhone, settlementSmsText } from '../../lib/sms'
@@ -135,27 +132,10 @@ export default function SettlementCard({
   const [newQty, setNewQty]       = useState('1')
   const [newPrice, setNewPrice]   = useState('')
 
-  // Položky studenej kuchyne z menu — rovnaké sekcie ako kalkulácia (zamrazené
-  // menu minulej akcie aj skryté bloky rieši buildMenuSections)
-  const cold = useMemo(() => {
-    if (!menu || !booking.menu_created) return []
-    const mainOn = booking.main_enabled !== false
-    const rautOn = booking.raut_enabled !== false
-    const { sections } = buildMenuSections({
-      categories:   menu.categories,
-      selections:   menu.selections,
-      summary:      menuSummaryConfig(detailsFromRow(booking), { mainOn, rautOn }),
-      hiddenBlocks: hiddenBlocksOf({ mainOn, rautOn, drinksOn: drinksOnOf(booking) }),
-    })
-    const sec = sections.find(s => s.block === COLD_BLOCK)
-    return (sec?.items ?? []).map(({ sel, cat }) => ({
-      id:        sel.id,
-      label:     selLabel(sel),
-      qty:       Number(sel.quantity) || 0,
-      unit:      cat.qty_unit || 'ks',
-      listPrice: selListPrice(sel),
-    }))
-  }, [menu, booking])
+  // Položky studenej kuchyne z menu (rovnaký výpočet ako vo Financiách)
+  const cold = useMemo(() => coldItemsOf({
+    booking, categories: menu?.categories, selections: menu?.selections,
+  }), [menu, booking])
 
   const st   = settlementOf(booking, cold)
   const data = booking.settlement && typeof booking.settlement === 'object' ? booking.settlement : {}
