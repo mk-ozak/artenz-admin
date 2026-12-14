@@ -15,6 +15,7 @@ import { VO_COLOR, VO_DIARY_STYLE, VO_STATUS_LABEL } from '../lib/vo'
 import { menuGuestsMode } from '../lib/menuSummary'
 import { useOpenBooking } from '../hooks/useOpenBooking'
 import { useScrollRestore } from '../hooks/useScrollRestore'
+import { useAwayPeriods } from '../hooks/useAwayPeriods'
 
 const MIN_YEAR = 2024
 
@@ -94,6 +95,8 @@ export default function Diary() {
 
   const [bookings,  setBookings]  = useState([])
   const [loading,   setLoading]   = useState(true)
+  // Obdobia „sme preč" (Nastavenia → Diár) — bledomodré dni
+  const awayPeriods = useAwayPeriods()
   // Scroll tabuľky diára — pri návrate „Späť" sa obnoví po načítaní roka
   const scrollRef = useRef(null)
   useScrollRestore('diary:scroll', !loading, scrollRef)
@@ -371,6 +374,7 @@ export default function Diary() {
                 dimmed={isPastPage}
                 todayISO={todayISO}
                 bookings={bookings}
+                awayPeriods={awayPeriods}
                 onCellClick={handleCellClick}
                 onBookingClick={handleBookingClick}
               />

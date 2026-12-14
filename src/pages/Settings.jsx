@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { usersApi } from '../lib/usersApi'
 import { useAuthStore } from '../store/auth'
 import ActivityLogs from '../components/settings/ActivityLogs'
+import AwayPeriods from '../components/settings/AwayPeriods'
 import ChangePassword from '../components/settings/ChangePassword'
 import MenuSettings from '../components/settings/MenuSettings'
 import IngredientSettings from '../components/settings/IngredientSettings'
@@ -60,7 +61,7 @@ export default function Settings() {
   // — rola je známa už pri otvorení (ProtectedRoute čaká na prihlásenie)
   const [searchParams] = useSearchParams()
   const [tab, setTab] = useState(() =>
-    searchParams.get('tab') ?? (currentUserRole === 'admin' ? 'menu' : 'users'))   // 'menu' | 'ingredients' | 'templates' | 'logs' | 'vo' | 'users' | 'version'
+    searchParams.get('tab') ?? (currentUserRole === 'admin' ? 'menu' : 'users'))   // 'menu' | 'ingredients' | 'templates' | 'diary' | 'logs' | 'vo' | 'users' | 'version'
 
   const isAdmin = currentUserRole === 'admin'
 
@@ -214,7 +215,7 @@ export default function Settings() {
         {/* Tabs */}
         <div className="border-b border-[#dde8ec] mb-6">
           <div className="flex gap-1 overflow-x-auto overflow-y-hidden">
-            {[['menu', 'Menu'], ['ingredients', 'Suroviny'], ['templates', 'Šablóny'], ['logs', 'Logy'], ['vo', 'VO'], ['users', 'Používatelia'], ['version', 'Aktuálna verzia']].map(([key, label]) => (
+            {[['menu', 'Menu'], ['ingredients', 'Suroviny'], ['templates', 'Šablóny'], ['diary', 'Diár'], ['logs', 'Logy'], ['vo', 'VO'], ['users', 'Používatelia'], ['version', 'Aktuálna verzia']].map(([key, label]) => (
               <button
                 key={key}
                 onClick={() => setTab(key)}
@@ -253,6 +254,8 @@ export default function Settings() {
           <IngredientSettings />
         ) : tab === 'templates' ? (
           <MenuTemplates />
+        ) : tab === 'diary' ? (
+          <AwayPeriods />
         ) : tab === 'vo' ? (
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">

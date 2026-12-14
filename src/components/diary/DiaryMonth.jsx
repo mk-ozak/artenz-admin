@@ -10,7 +10,7 @@ const SK_MONTHS = [
 // Výška sticky hlavičky so sálami — titulok mesiaca sa kotví pod ňu
 const STICKY_TOP = 37
 
-export default function DiaryMonth({ year, month, dimmed, todayISO, bookings, onCellClick, onBookingClick }) {
+export default function DiaryMonth({ year, month, dimmed, todayISO, bookings, awayPeriods, onCellClick, onBookingClick }) {
   const weeks = getMonthWeeks(year, month)
 
   // Titulok mesiaca je šedý pásik; keď sa pri rolovaní prilepí pod hlavičku
@@ -70,6 +70,7 @@ export default function DiaryMonth({ year, month, dimmed, todayISO, bookings, on
           month={month}
           todayISO={todayISO}
           bookings={bookings}
+          awayPeriods={awayPeriods}
           onCellClick={onCellClick}
           onBookingClick={onBookingClick}
         />

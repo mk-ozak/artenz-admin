@@ -2,6 +2,7 @@ import { useState } from 'react'
 import DiaryEventBlock from './DiaryEventBlock'
 import { bookingTitle, voStatusOf } from '../../lib/vo'
 import { toISO } from '../../utils/diaryWeeks'
+import { isAwayDay } from '../../lib/awayPeriods'
 import { pressToAdd } from '../../utils/longPress'
 
 const HALLS = ['ARTENZ_PLUS', 'ARTENZ', 'LUNA', 'CATERING']
@@ -10,8 +11,17 @@ const HALLS = ['ARTENZ_PLUS', 'ARTENZ', 'LUNA', 'CATERING']
 // (mriežka, rezervácie) ostáva viditeľná. Zákaz pridávania, klik na rezervácie ostáva.
 const PAST_BG = 'rgba(99, 116, 133, 0.10)'
 
-// V zatmavenej (minulej) časti sú čiary mriežky biele.
-const whiteBorder = (past) => past ? { borderColor: '#ffffff' } : {}
+// Bledomodré pozadie dní „sme preč" (Nastavenia → Diár). Len dnešok a budúcnosť —
+// minulý deň má prednosť a ostane šedý. Na pridávanie rezervácií nemá vplyv.
+const AWAY_BG = '#dbeafe'
+
+// V zatmavenej (minulej) aj bledomodrej („sme preč") časti sú čiary mriežky biele.
+const whiteBorder = (on) => on ? { borderColor: '#ffffff' } : {}
+
+// Deň je podfarbený (šedý minulý alebo bledomodrý „sme preč") — pre biele okraje celej bunky po–štv
+function isMarked(date, todayISO, isAway, year, month) {
+  return toISO(date) < todayISO || (!isOutside(date, year, month) && isAway(date))
+}
 
 function getEvent(bookings, date, hall) {
   const iso = toISO(date)
@@ -76,13 +86,13 @@ function CateringContent({ evts, size, past, onBookingClick, onAddClick, classNa
   )
 }
 
-function DateCell({ date, year, month, type, past }) {
+function DateCell({ date, year, month, type, past, away }) {
   const outside  = isOutside(date, year, month)
   const isSun    = type === 'sun'
   const dayNames = { sun: 'ned', fri: 'pia', sat: 'sob' }
   return (
     <td className="border-r border-b border-[#e0e8ec] border-b-[#e8eef2] px-1 py-1 align-top w-14"
-        style={{ background: past ? PAST_BG : '#f8fafb', ...whiteBorder(past) }}>
+        style={{ background: past ? PAST_BG : away ? AWAY_BG : '#f8fafb', ...whiteBorder(past || away) }}>
       {!outside && (
         <>
           <span className={`text-[13px] font-bold block leading-tight
@@ -98,24 +108,25 @@ function DateCell({ date, year, month, type, past }) {
   )
 }
 
-function WeekdayDateCell({ mon, tue, wed, thu, year, month, todayISO }) {
+function WeekdayDateCell({ mon, tue, wed, thu, year, month, todayISO, isAway }) {
   const cells = [
     { date: mon, label: 'po' },
     { date: wed, label: 'st' },
     { date: tue, label: 'ut' },
     { date: thu, label: 'štv' },
   ]
-  const allPast = cells.every(c => toISO(c.date) < todayISO)
+  const allMarked = cells.every(c => isMarked(c.date, todayISO, isAway, year, month))
   return (
     <td className="border-r border-b border-[#e0e8ec] border-b-[#e8eef2] w-14 bg-[#f8fafb]"
-        style={{ padding: 0, ...whiteBorder(allPast) }}>
+        style={{ padding: 0, ...whiteBorder(allMarked) }}>
       <div className="grid grid-cols-2 h-full">
         {cells.map((c, i) => {
           const outside = isOutside(c.date, year, month)
           const past    = toISO(c.date) < todayISO
+          const away    = !outside && isAway(c.date)
           return (
             <div key={i}
-                 style={{ background: past ? PAST_BG : undefined, ...whiteBorder(past) }}
+                 style={{ background: past ? PAST_BG : away ? AWAY_BG : undefined, ...whiteBorder(past || away) }}
                  className={[
                    'flex flex-col items-center justify-center py-0.5',
                    i < 2 ? 'border-b border-dashed border-[#dde8ee]' : '',
@@ -137,23 +148,26 @@ function WeekdayDateCell({ mon, tue, wed, thu, year, month, todayISO }) {
   )
 }
 
-function WeekdayHallCell({ mon, tue, wed, thu, year, month, todayISO, hall, bookings, onBookingClick, onEmptyClick }) {
+function WeekdayHallCell({ mon, tue, wed, thu, year, month, todayISO, isAway, hall, bookings, onBookingClick, onEmptyClick }) {
   const days = [mon, wed, tue, thu]
-  const allPast = days.every(d => toISO(d) < todayISO)
+  const allMarked = days.every(d => isMarked(d, todayISO, isAway, year, month))
   return (
     <td className="hc border-r last:border-r-0 border-b border-[#e8eef2]"
-        style={{ padding: 0, ...whiteBorder(allPast) }}>
+        style={{ padding: 0, ...whiteBorder(allMarked) }}>
       <div className="grid grid-cols-2 h-full">
         {days.map((date, idx) => {
           const outside = isOutside(date, year, month)
           const past    = toISO(date) < todayISO
+          const away    = !outside && !past && isAway(date)
           const evt     = !outside ? getEvent(bookings, date, hall) : null
           const canAdd  = !outside && !evt && !past
           return (
             <div key={idx}
-                 style={{ background: past ? PAST_BG : undefined, ...whiteBorder(past) }}
+                 style={{ background: past ? PAST_BG : undefined, ...whiteBorder(past || away) }}
                  className={[
                    'p-0.5 overflow-hidden min-h-[30px]',
+                   // Modré pozadie triedou (nie inline štýlom), aby ho prebilo hover zvýraznenie
+                   away ? 'bg-[#dbeafe]' : '',
                    idx < 2 ? 'border-b border-dashed border-[#e8eef2]' : '',
                    idx % 2 === 0 ? 'border-r border-dashed border-[#e8eef2]' : '',
                    canAdd ? 'cursor-pointer hover:bg-indigo-50/60 transition-colors' : '',
@@ -173,16 +187,17 @@ function WeekdayHallCell({ mon, tue, wed, thu, year, month, todayISO, hall, book
   )
 }
 
-function WeekdayCateringCell({ mon, tue, wed, thu, year, month, todayISO, bookings, onBookingClick, onEmptyClick }) {
+function WeekdayCateringCell({ mon, tue, wed, thu, year, month, todayISO, isAway, bookings, onBookingClick, onEmptyClick }) {
   const days = [mon, wed, tue, thu]
-  const allPast = days.every(d => toISO(d) < todayISO)
+  const allMarked = days.every(d => isMarked(d, todayISO, isAway, year, month))
   return (
     <td className="hc border-r-0 border-b border-[#e8eef2]"
-        style={{ padding: 0, ...whiteBorder(allPast) }}>
+        style={{ padding: 0, ...whiteBorder(allMarked) }}>
       <div className="grid grid-cols-2 h-full">
         {days.map((date, idx) => {
           const outside = isOutside(date, year, month)
           const past    = toISO(date) < todayISO
+          const away    = !outside && isAway(date)
           const evts    = !outside ? getEvents(bookings, date, 'CATERING') : []
           const borderClasses = [
             idx < 2 ? 'border-b border-dashed border-[#e8eef2]' : '',
@@ -190,7 +205,7 @@ function WeekdayCateringCell({ mon, tue, wed, thu, year, month, todayISO, bookin
           ].join(' ')
           return (
             <div key={idx}
-                 style={{ background: past ? PAST_BG : undefined, ...whiteBorder(past) }}
+                 style={{ background: past ? PAST_BG : away ? AWAY_BG : undefined, ...whiteBorder(past || away) }}
                  className={`overflow-hidden min-h-[30px] ${borderClasses}`}>
               {!outside && (
                 <CateringContent evts={evts} size="sm" past={past}
@@ -205,10 +220,16 @@ function WeekdayCateringCell({ mon, tue, wed, thu, year, month, todayISO, bookin
   )
 }
 
-export default function DiaryWeekRows({ week, year, month, todayISO, bookings, onCellClick, onBookingClick }) {
+export default function DiaryWeekRows({ week, year, month, todayISO, bookings, awayPeriods = [], onCellClick, onBookingClick }) {
   const { sun, mon, tue, wed, thu, fri, sat } = week
 
   const isPast = (date) => toISO(date) < todayISO
+  const isAway = (date) => isAwayDay(awayPeriods, toISO(date))
+  // Pozadie bunky sály: minulý deň šedý (aj keď sme boli preč), inak bledomodrý, ak sme preč
+  const cellBg = (date) =>
+    isPast(date) ? { background: PAST_BG, borderColor: '#ffffff' }
+    : isAway(date) ? { background: AWAY_BG, borderColor: '#ffffff' }
+    : {}
 
   function handleEmpty(date, hall) {
     if (isOutside(date, year, month) || isPast(date)) return
@@ -219,7 +240,7 @@ export default function DiaryWeekRows({ week, year, month, todayISO, bookings, o
   function renderHallCell(date, hall, size, minH) {
     const outside = isOutside(date, year, month)
     const past    = isPast(date)
-    const bg      = past ? { background: PAST_BG, borderColor: '#ffffff' } : {}
+    const bg      = cellBg(date)
 
     if (outside) {
       return (
@@ -263,7 +284,7 @@ export default function DiaryWeekRows({ week, year, month, todayISO, bookings, o
   function renderSatHallCell(hall) {
     const outside = isOutside(sat, year, month)
     const past    = isPast(sat)
-    const bg      = past ? { background: PAST_BG, borderColor: '#ffffff' } : {}
+    const bg      = cellBg(sat)
 
     if (outside) {
       return (
@@ -312,7 +333,7 @@ export default function DiaryWeekRows({ week, year, month, todayISO, bookings, o
       {/* Sunday */}
       {!sunOut && (
         <tr className="sun-row">
-          <DateCell date={sun} year={year} month={month} type="sun" past={isPast(sun)} />
+          <DateCell date={sun} year={year} month={month} type="sun" past={isPast(sun)} away={isAway(sun)} />
           {HALLS.map(h => renderHallCell(sun, h, 'sm', 'min-h-[28px]'))}
         </tr>
       )}
@@ -320,15 +341,15 @@ export default function DiaryWeekRows({ week, year, month, todayISO, bookings, o
       {/* Mon–Thu 2×2 */}
       {!wdayOut && (
         <tr className="wday-row">
-          <WeekdayDateCell mon={mon} tue={tue} wed={wed} thu={thu} year={year} month={month} todayISO={todayISO} />
+          <WeekdayDateCell mon={mon} tue={tue} wed={wed} thu={thu} year={year} month={month} todayISO={todayISO} isAway={isAway} />
           {['ARTENZ_PLUS', 'ARTENZ', 'LUNA'].map(h => (
             <WeekdayHallCell key={h} mon={mon} tue={tue} wed={wed} thu={thu}
-                             year={year} month={month} todayISO={todayISO}
+                             year={year} month={month} todayISO={todayISO} isAway={isAway}
                              hall={h} bookings={bookings} onBookingClick={onBookingClick}
                              onEmptyClick={handleEmpty} />
           ))}
           <WeekdayCateringCell mon={mon} tue={tue} wed={wed} thu={thu}
-                               year={year} month={month} todayISO={todayISO}
+                               year={year} month={month} todayISO={todayISO} isAway={isAway}
                                bookings={bookings} onBookingClick={onBookingClick}
                                onEmptyClick={handleEmpty} />
         </tr>
@@ -337,7 +358,7 @@ export default function DiaryWeekRows({ week, year, month, todayISO, bookings, o
       {/* Friday */}
       {!friOut && (
         <tr className="fri-row">
-          <DateCell date={fri} year={year} month={month} type="fri" past={isPast(fri)} />
+          <DateCell date={fri} year={year} month={month} type="fri" past={isPast(fri)} away={isAway(fri)} />
           {HALLS.map(h => renderHallCell(fri, h, 'md', 'min-h-[38px]'))}
         </tr>
       )}
@@ -345,10 +366,10 @@ export default function DiaryWeekRows({ week, year, month, todayISO, bookings, o
       {/* Saturday */}
       {!satOut && (
         <tr className="sat-row">
-          <DateCell date={sat} year={year} month={month} type="sat" past={satPast} />
+          <DateCell date={sat} year={year} month={month} type="sat" past={satPast} away={isAway(sat)} />
           {['ARTENZ_PLUS', 'ARTENZ', 'LUNA'].map(h => renderSatHallCell(h))}
           <td className="hc border-b border-[#e8eef2] last:border-r-0"
-              style={{ padding: 0, ...(satPast ? { background: PAST_BG, borderColor: '#ffffff' } : {}) }}>
+              style={{ padding: 0, ...cellBg(sat) }}>
             <div className="sat-inner">
               <CateringContent evts={getEvents(bookings, sat, 'CATERING')} size="lg"
                                className="cat-exp" past={satPast}
