@@ -102,10 +102,11 @@ const GUEST_ROWS = [
   // jedla len ako informačný riadok × 0 € (kidsNoMeal, user 6. 12. 2026)
 ]
 
-// Raut v kg: jeden riadok; počet = Očakávaných hostí (pred akciou ho trigger
-// drží na 1 = cena za celok, staršie akcie ho mohli mať doladený ručne)
-const KG_ROW = { key: 'kg', label: 'Raut v kg', factor: 1,
-  fromMenu: b => Number(b.expected_guests) || 1 }
+// Raut zadaný v kilách (s hlavným jedlom aj bez neho): popri riadkoch na
+// osobu vlastný riadok kilá × cena za kg. Kilá z menu (raut_kg), prepis
+// v settlement.counts.kg; cena za kg len vo Vyúčtovaní (settlement.kgPrice),
+// prázdna = 0 € (user 14. 12. 2026)
+const rautKgOn = b => !!b?.menu_created && b.raut_enabled !== false && !!b.raut_by_kg
 
 // Počet hostí, s ktorým počíta menu (pred prepisom vo vyúčtovaní).
 // Bez vytvoreného menu: dospelí = Očakávaných hostí (zadané ručne), ostatní 0.
@@ -120,8 +121,10 @@ function menuCountOf(row, booking) {
 //             (listPrice = cena z cenníka, viď selListPrice v lib/menuVariants)
 // Vracia riadky na zobrazenie a súčty:
 //   price      jednotková cena (Cena na osobu), null = nezadaná
-//   byKg       raut v kg — namiesto hostí jeden riadok (počet = Očakávaných hostí)
 //   guests     [{ key, label, factor, menuCount, count, overridden, unitPrice, sum }]
+//   kg         raut v kg { key 'kg', menuCount, count, overridden, unitPrice (cena
+//              za kg, null = nezadaná), sum } alebo null (raut nie je v kilách)
+//   kgOnly     len raut v kg (bez hlavného jedla) — stačí cena na osobu ALEBO za kg
 //   cold       [{ id, label, qty, unit, listPrice, overridden, unitPrice, sum }]
 //              (unitPrice null = cena nie je ani v cenníku, ani prepísaná)
 //   kidsNoMeal deti bez jedla z menu — len na zobrazenie (× 0 €), pri raute v kg 0
@@ -135,9 +138,9 @@ export function settlementOf(booking, cold = []) {
   const price  = booking?.estimated_price != null && booking.estimated_price !== ''
     ? Number(booking.estimated_price) : null
   const p      = price ?? 0
-  const byKg   = menuGuestsMode(booking) === 'kg'
+  const kgOnly = menuGuestsMode(booking) === 'kg'
 
-  const guests = (byKg ? [KG_ROW] : GUEST_ROWS)
+  const guests = GUEST_ROWS
     .map(row => {
       const menuCount  = menuCountOf(row, booking)
       const override   = counts[row.key]
@@ -161,13 +164,25 @@ export function settlementOf(booking, cold = []) {
              sum: round2((Number(c.qty) || 0) * (unitPrice ?? 0)) }
   })
 
-  const kidsNoMeal = byKg || !booking?.menu_created ? 0 : Number(booking.guests_kids_no_meal) || 0
+  let kg = null
+  if (rautKgOn(booking)) {
+    const menuCount  = Number(booking.raut_kg) || 0
+    const override   = counts.kg
+    const overridden = override != null && override !== '' && Number(override) !== menuCount
+    const count      = overridden ? Number(override) : menuCount
+    const unitPrice  = s.kgPrice != null && s.kgPrice !== '' ? Number(s.kgPrice) : null
+    kg = { key: 'kg', label: 'Raut v kg', menuCount, count, overridden, unitPrice,
+           sum: round2(count * (unitPrice ?? 0)) }
+  }
+
+  const kidsNoMeal = !booking?.menu_created ? 0 : Number(booking.guests_kids_no_meal) || 0
 
   const overhead = s.overhead != null && s.overhead !== '' ? Number(s.overhead) : null
   const extras   = extrasOf(s)
 
   const total = round2(
     guests.reduce((t, g) => t + g.sum, 0)
+    + (kg?.sum ?? 0)
     + coldRows.reduce((t, c) => t + c.sum, 0)
     + (overhead ?? 0)
     + extras.reduce((t, e) => t + e.sum, 0)
@@ -176,10 +191,11 @@ export function settlementOf(booking, cold = []) {
   const paid     = paidDepositsOf(payments)
 
   return {
-    price, byKg, guests, kidsNoMeal, cold: coldRows, overhead, extras,
+    price, guests, kg, kgOnly, kidsNoMeal, cold: coldRows, overhead, extras,
     total, payments, paid,
     remaining: round2(total - paid),
-    missingPrice: !(price > 0),
+    // len raut v kg: stačí jedna z cien; inak treba cenu na osobu
+    missingPrice: kgOnly ? !(price > 0) && !(kg?.unitPrice > 0) : !(price > 0),
     missingColdPrice: coldRows.some(c => c.unitPrice == null),
   }
 }
@@ -204,15 +220,20 @@ const qtyText = v => String(v).replace('.', ',')
 // len riadky s počtom alebo sumou → [{ label, detail, sum, minor }]
 //   detail „45 × 25 €" / „30 ks × 1,20 €", pri réžii prázdny
 //   minor  vedľajší riadok menším písmom (Deti bez jedla × 0 €)
+// Riadky bez ceny (raut v kg bez ceny za kg, osoby bez ceny pri raute len
+// v kilách) sa zákazníkovi nevypíšu.
 export function settlementLines(st) {
   const lines = []
   for (const g of st.guests) {
-    if (g.count) {
+    if (g.count && g.unitPrice) {
       lines.push({ label: g.label, detail: `${qtyText(g.count)} × ${eurText(g.unitPrice)}`, sum: g.sum })
     }
     if (g.key === 'kidsMeal' && st.kidsNoMeal) {
       lines.push({ label: 'Deti bez jedla', detail: `${qtyText(st.kidsNoMeal)} × 0 €`, sum: 0, minor: true })
     }
+  }
+  if (st.kg?.count && st.kg.unitPrice > 0) {
+    lines.push({ label: 'Raut', detail: `${qtyText(st.kg.count)} kg × ${eurText(st.kg.unitPrice)}`, sum: st.kg.sum })
   }
   for (const c of st.cold) {
     if (!c.qty) continue

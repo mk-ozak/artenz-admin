@@ -329,8 +329,48 @@ export default function SettlementCard({
             </Fragment>
           )
         })}
+        {/* Raut v kg — kilá z menu × cena za kg (zadáva sa len tu) */}
+        {st.kg && (
+          <Row
+            label="Raut v kg"
+            sum={st.kg.sum}
+            hint={st.kg.overridden && (
+              <span className={`flex items-center gap-1 text-[10px] ${tone(muted, 'text-[#a87d20]')}`}>
+                v menu {numText(st.kg.menuCount)} kg
+                <button
+                  type="button"
+                  onClick={() => saveCount(st.kg, null)}
+                  title="Vrátiť kilá z menu"
+                  aria-label="Vrátiť kilá z menu"
+                  className="p-0.5 rounded hover:bg-[#fff5e6]"
+                >
+                  <IconArrowBackUp size={12} />
+                </button>
+              </span>
+            )}
+          >
+            <NumField
+              label="Kilá rautu"
+              value={st.kg.count}
+              highlight={st.kg.overridden}
+              onCommit={n => saveCount(st.kg, n)}
+              className="w-11 shrink-0"
+            />
+            <span className="text-xs text-[#9ab0ba]">×</span>
+            <NumField
+              label="Cena za kg"
+              value={st.kg.unitPrice}
+              invalid={st.kgOnly && st.missingPrice}
+              onCommit={n => savePart('kgPrice', n)}
+              className="w-[60px] shrink-0"
+            />
+            <span className="text-xs text-[#9ab0ba]">€</span>
+          </Row>
+        )}
         {st.missingPrice && (
-          <p className={`text-[11px] ${tone(muted, 'text-[#c53a3f]')}`}>Chýba jednotková cena (Cena na osobu).</p>
+          <p className={`text-[11px] ${tone(muted, 'text-[#c53a3f]')}`}>
+            {st.kgOnly ? 'Chýba cena na osobu aj cena za kg.' : 'Chýba jednotková cena (Cena na osobu).'}
+          </p>
         )}
 
         {/* Studená kuchyňa — počet z menu, cena z cenníka (Nastavenia → Menu);

@@ -14,10 +14,11 @@ const nf2 = new Intl.NumberFormat('sk-SK', { maximumFractionDigits: 2 })
 const eur   = v => `${nf0.format(Math.round(v))} €`
 const pxp   = (g, p) => `${g}×${nf2.format(p)}`   // napr. 30×55
 // Hostia × cena a za tým, koľko pridalo Vyúčtovanie (studená kuchyňa, réžia,
-// položky): „11×10 +205"; zľavy so znamienkom mínus
+// položky, raut v kg): „11×10 +205"; zľavy so znamienkom mínus. Raut len
+// v kilách bez ceny na osobu: „8 kg×12"
 const pxpExtra = ev => {
   const x = Math.round(ev.extra ?? 0)
-  return `${pxp(ev.guests, ev.price)}${x > 0 ? ` +${nf0.format(x)}` : x < 0 ? ` −${nf0.format(-x)}` : ''}`
+  return `${ev.kgLabel ?? pxp(ev.guests, ev.price)}${x > 0 ? ` +${nf0.format(x)}` : x < 0 ? ` −${nf0.format(-x)}` : ''}`
 }
 
 const DOW = ['Ne', 'Po', 'Ut', 'St', 'Št', 'Pi', 'So']
@@ -50,7 +51,7 @@ function FilledBlock({ ev, onEdit, showDeposits = true }) {
       className="flex-1 min-w-[92px] rounded-lg px-2.5 py-1.5 flex flex-col justify-center
                  cursor-pointer select-none"
       style={{ background: ev.color, flexGrow: ev.revenue }}
-      title={`${ev.guests} hostí × ${nf2.format(ev.price)} €${
+      title={`${ev.kgLabel ? `raut ${ev.kgLabel} €` : `${ev.guests} hostí × ${nf2.format(ev.price)} €`}${
         ev.extra ? ` · studená kuchyňa, réžia a položky ${eur(ev.extra)}` : ''} = ${eur(ev.revenue)}${
         withDeposit ? ` · záloha ${eur(ev.deposit)} · po zálohe ${eur(ev.net)}` : ''}`}
     >

@@ -111,15 +111,19 @@ export function useFinanceTimeline(mode = 'future') {
           const deposit = paidDepositsOf(b.deposit_payments)
           let guests  = Number(b.expected_guests) || 0
           let revenue = guests * price
-          let extra   = 0                    // studená kuchyňa, réžia, položky
+          let extra   = 0                    // studená kuchyňa, réžia, položky (raut v kg)
+          let kgLabel = null                 // „8 kg×12" pri raute len v kilách
           let missingPrice = price === 0
           let missingGuests = guests === 0
           if (usesSettlement(b)) {
             const cold = coldItemsOf({ booking: b, categories: menus?.categories, selections: menus?.selsOf(b.id) })
             const st   = settlementOf(b, cold)
             const base = st.guests.reduce((t, g) => t + g.sum, 0)
+            // bez sumy za osoby (raut len v kilách) sa na bloku ukážu kilá × cena
+            const kgSum = st.kg?.sum ?? 0
+            if (base === 0 && kgSum !== 0) kgLabel = `${String(st.kg.count).replace('.', ',')} kg×${String(st.kg.unitPrice).replace('.', ',')}`
             revenue       = st.total
-            extra         = Math.round((st.total - base) * 100) / 100
+            extra         = Math.round((st.total - base - (kgLabel ? kgSum : 0)) * 100) / 100
             // hostia na bloku: koľko osôb za plnú cenu vychádza z Vyúčtovania
             // (deti × 0,7, celé číslo ako Očakávaných hostí; prepísané počty
             // platia), bez ceny súčet osôb
@@ -135,6 +139,7 @@ export function useFinanceTimeline(mode = 'future') {
             guests,
             price,
             extra,
+            kgLabel,
             revenue,
             deposit,
             net: revenue - deposit,          // čistá tržba (po odrátaní zálohy)
